@@ -26,6 +26,7 @@ interface State {
   loaded: boolean
   fetchAll: () => Promise<void>
   add: (d: NewAppointment) => Promise<Appointment>
+  update: (id: string, d: NewAppointment) => Promise<void>
   remove: (id: string) => Promise<void>
   toggleDone: (id: string) => Promise<void>
 }
@@ -81,8 +82,32 @@ export const useAppointments = create<State>((set, get) => ({
     }
     return row
   },
-  remove: async (id) => {
-    const next = get().items.filter((x) => x.id !== id)
+  update: async (id, d) => {
+    const next = get()
+      .items.map((x) => (x.id === id ? { ...x, ...d } : x))
+      .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))
+    set({ items: next })
+    saveLocal(next)
+    if (supabase) {
+      await supabase
+        .from('appointments')
+        .update({
+          client_name: d.client_name,
+          date: d.date,
+          start_time: d.start_time,
+          end_time: d.end_time,
+          side: d.side,
+          owner: d.owner,
+          court: d.court,
+          room: d.room,
+          case_no: d.case_no,
+          note: d.note,
+          status: d.status,
+        })
+        .eq('id', id)
+    }
+  },
+  remove: async (id) => {    const next = get().items.filter((x) => x.id !== id)
     set({ items: next })
     saveLocal(next)
     if (supabase) await supabase.from('appointments').delete().eq('id', id)

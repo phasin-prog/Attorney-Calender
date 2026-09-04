@@ -7,6 +7,7 @@ import ThaiDateField from './ThaiDateField'
 interface Props {
   open: boolean
   date: string
+  initial: Appointment | null
   staff: string[]
   onAddStaff: (name: string) => void
   courtsInUse: string[]
@@ -19,7 +20,7 @@ function overlap(aS: string, aE: string, bS: string, bE: string): boolean {
   return aS < bE && bS < aE
 }
 
-export default function AppointmentSheet({ open, date, staff, onAddStaff, courtsInUse, dayItems, onClose, onSave }: Props) {
+export default function AppointmentSheet({ open, date, initial, staff, onAddStaff, courtsInUse, dayItems, onClose, onSave }: Props) {
   const [client, setClient] = useState('')
   const [side, setSide] = useState<Side>('')
   const [day, setDay] = useState(date)
@@ -35,11 +36,29 @@ export default function AppointmentSheet({ open, date, staff, onAddStaff, courts
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (open) {
+    if (!open) return
+    if (initial) {
+      setClient(initial.client_name)
+      setSide(initial.side)
+      setDay(initial.date)
+      setStart(initial.start_time)
+      setEnd(initial.end_time)
+      setOwner(initial.owner)
+      setCourt(initial.court)
+      setRoom(initial.room ?? '')
+      setCaseNo(initial.case_no ?? '')
+      setNote(initial.note ?? '')
+    } else {
       setDay(date)
       setOwner((o) => o || staff[0] || '')
+      setClient('')
+      setSide('')
+      setCourt('')
+      setRoom('')
+      setCaseNo('')
+      setNote('')
     }
-  }, [open, date, staff])
+  }, [open, initial, date, staff])
 
   const courtOptions = useMemo(() => {
     const q = court.trim()
@@ -51,7 +70,7 @@ export default function AppointmentSheet({ open, date, staff, onAddStaff, courts
   if (!open) return null
 
   const clash = dayItems.some(
-    (x) => x.status !== 'cancelled' && overlap(start, end, x.start_time, x.end_time),
+    (x) => x.id !== initial?.id && x.status !== 'cancelled' && overlap(start, end, x.start_time, x.end_time),
   )
 
   const submit = async (e: React.FormEvent) => {
@@ -86,7 +105,7 @@ export default function AppointmentSheet({ open, date, staff, onAddStaff, courts
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
       <div className="absolute inset-x-0 bottom-0 mx-auto max-h-[92dvh] max-w-md overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-gray-300" />
-        <div className="mb-2 text-[17px] font-bold">นัดใหม่</div>
+        <div className="mb-2 text-[17px] font-bold">{initial ? '✏️ แก้ไขนัด' : 'นัดใหม่'}</div>
         <form onSubmit={submit} className="flex flex-col gap-2">
           <input className="ios-input" placeholder="ชื่อลูกความ *" value={client} onChange={(e) => setClient(e.target.value)} autoFocus />
 

@@ -1,7 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import CalendarStrip from './components/CalendarStrip'
 import Timeline from './components/Timeline'
 import DetailModal from './components/DetailModal'
+import DeleteConfirm from './components/DeleteConfirm'
+import SharedView from './components/SharedView'
 import MonthView from './components/MonthView'
 import Drawer from './components/Drawer'
 import UpcomingBanner from './components/UpcomingBanner'
@@ -16,7 +18,7 @@ import type { Appointment } from './types'
 type Tab = 'today' | 'cards' | 'search'
 
 export default function App() {
-  const { items, fetchAll, add, remove, toggleDone } = useAppointments()
+  const { items, fetchAll, add, update, remove, toggleDone } = useAppointments()
   const { staff, addStaff, removeStaff } = useStaff()
   const [selected, setSelected] = useState(todayStr())
   const [month, setMonth] = useState(() => {
@@ -27,10 +29,24 @@ export default function App() {
   const [sheet, setSheet] = useState(false)
   const [drawer, setDrawer] = useState(false)
   const [detail, setDetail] = useState<Appointment | null>(null)
+  const [editing, setEditing] = useState<Appointment | null>(null)
+  const [deleting, setDeleting] = useState<Appointment | null>(null)
+  const [toast, setToast] = useState('')
+  const [shared] = useState<string | null>(() => {
+    const m = location.hash.match(/^#\/v\/(.+)$/)
+    return m ? m[1] : null
+  })
   const [tab, setTab] = useState<Tab>('today')
   const [q, setQ] = useState('')
   const up = useUpcoming(items)
   const { granted, ask } = useNotifyPermission()
+  const toastTimer = useRef<number | null>(null)
+
+  const showToast = (msg: string) => {
+    setToast(msg)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 3500)
+  }
 
   useEffect(() => {
     void fetchAll()
@@ -102,6 +118,9 @@ export default function App() {
   const courtsInUse = useMemo(() => [...new Set(items.map((x) => x.court).filter(Boolean))], [items])
   const ownersInUse = useMemo(() => [...new Set(items.map((x) => x.owner).filter(Boolean))], [items])
   const allStaff = useMemo(() => [...new Set([...staff, ...ownersInUse])], [staff, ownersInUse])
+
+  // เปิดจากลิงก์แชร์ #/v/xxxx → หน้าเดียวอ่านอย่างเดียว
+  if (shared) return <SharedView code={shared} />
 
   const pickMonthDay = (d: string) => {
     setSelected(d)
@@ -237,19 +256,53 @@ export default function App() {
         item={detail ? (items.find((x) => x.id === detail.id) ?? detail) : null}
         onClose={() => setDetail(null)}
         onToggle={(id) => void toggleDone(id)}
-        onDelete={(id) => void remove(id)}
+        onEdit={(a) => {
+          setDetail(null)
+          setEditing(a)
+        }}
+        onAskDelete={(a) => setDeleting(a)}
       />
 
+      {deleting && (
+        <DeleteConfirm
+          key={deleting.id}
+          item={deleting}
+          onClose={() => setDeleting(null)}
+          onConfirm={(id) => {
+            const name = items.find((x) => x.id === id)?.client_name ?? ''
+            void remove(id)
+            setDeleting(null)
+            setDetail(null)
+            showToast(`ลบแล้ว: ${name} (กู้คืนไม่ได้)`)
+          }}
+        />
+      )}
+
+      {toast && (
+        <div className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[70] -translate-x-1/2 rounded-full bg-black/85 px-4 py-2.5 text-[14px] font-semibold text-white shadow-lg">
+          {toast}
+        </div>
+      )}
+
       <AppointmentSheet
-        open={sheet}
+        open={sheet || editing !== null}
+        initial={editing}
         date={selected}
         staff={allStaff}
         onAddStaff={addStaff}
         courtsInUse={courtsInUse}
         dayItems={dayItems}
-        onClose={() => setSheet(false)}
+        onClose={() => {
+          setSheet(false)
+          setEditing(null)
+        }}
         onSave={async (d) => {
-          await add(d)
+          if (editing) {
+            await update(editing.id, d)
+            setEditing(null)
+          } else {
+            await add(d)
+          }
           setSelected(d.date)
         }}
       />

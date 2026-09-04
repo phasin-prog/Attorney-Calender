@@ -1,4 +1,4 @@
-import { SIDE_LABEL, type Appointment } from '../types'
+import { SIDE_LABEL, type Appointment, type Side } from '../types'
 import { thaiDateLabel, thaiFullDate, thaiTimeLabel } from './thai'
 
 const pad = (s: string) => s.padStart(2, '0')
@@ -125,4 +125,63 @@ export async function shareAppointment(a: Appointment): Promise<void> {
   }
   await navigator.clipboard.writeText(text)
   alert('คัดลอกข้อความส่ง LINE แล้ว')
+}
+
+/* ---------- แชร์นัดด้วยลิงก์ / ฝังเว็บ (ไม่ต้องใช้ server) ---------- */
+
+export interface SharedData {
+  n: string // ชื่อลูกความ
+  d: string // วันที่
+  s: string // เริ่ม
+  e: string // จบ
+  sd: Side
+  o: string // งานของ
+  c: string // ศาล
+  r: string // ห้อง
+  k: string // เลขคดี
+  t: string // โน้ต
+}
+
+/** แพ็กนัด 1 รายการเป็น base64url ใส่ในลิงก์ได้เลย */
+export function encodeShare(a: Appointment): string {
+  const payload: SharedData = {
+    n: a.client_name,
+    d: a.date,
+    s: a.start_time,
+    e: a.end_time,
+    sd: a.side,
+    o: a.owner,
+    c: a.court,
+    r: a.room ?? '',
+    k: a.case_no ?? '',
+    t: a.note ?? '',
+  }
+  const bytes = new TextEncoder().encode(JSON.stringify(payload))
+  let bin = ''
+  for (const b of bytes) bin += String.fromCharCode(b)
+  return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+export function decodeShare(code: string): SharedData | null {
+  try {
+    let b64 = code.replaceAll('-', '+').replaceAll('_', '/')
+    while (b64.length % 4) b64 += '='
+    const bin = atob(b64)
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    const d = JSON.parse(new TextDecoder().decode(bytes)) as SharedData
+    if (!d.n || !d.d || !d.s) return null
+    return d
+  } catch {
+    return null
+  }
+}
+
+/** ลิงก์เปิดดูนัดแบบอ่านอย่างเดียว เช่น https://เว็บเรา/#/v/xxxx */
+export function shareUrl(code: string): string {
+  return `${location.origin}${location.pathname}#/v/${code}`
+}
+
+export function iframeSnippet(url: string): string {
+  return `<iframe src="${url}" style="width:100%;height:520px;border:0;border-radius:16px" loading="lazy" title="นัดหมายทนาย"></iframe>`
 }

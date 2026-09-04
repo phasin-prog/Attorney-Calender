@@ -1,19 +1,21 @@
 import { SIDE_LABEL, type Appointment } from '../types'
 import { thaiFullDate, thaiTimeLabel, thaiTimeWords } from '../lib/thai'
 import { COURT_INFO } from '../data/courts'
-import { appleMapsLink, downloadICS, gcalLink, shareAppointment } from '../lib/share'
+import { appleMapsLink, downloadICS, encodeShare, gcalLink, iframeSnippet, shareAppointment, shareUrl } from '../lib/share'
 
 /** กดนัดแล้วดูรายละเอียดแบบเต็ม */
 export default function DetailModal({
   item,
   onClose,
   onToggle,
-  onDelete,
+  onEdit,
+  onAskDelete,
 }: {
   item: Appointment | null
   onClose: () => void
   onToggle: (id: string) => void
-  onDelete: (id: string) => void
+  onEdit: (a: Appointment) => void
+  onAskDelete: (a: Appointment) => void
 }) {
   if (!item) return null
   const a = item
@@ -105,18 +107,25 @@ export default function DetailModal({
           </a>
         </div>
         <div className="mt-2 grid grid-cols-2 gap-2">
+          <button onClick={() => onEdit(a)} className="ios-btn bg-iosBg font-bold text-iosBlue">
+            ✏️ แก้ไข
+          </button>
+          <button
+            onClick={async () => {
+              const url = shareUrl(encodeShare(a))
+              await navigator.clipboard.writeText(`${url}\n\nโค้ดฝังเว็บ:\n${iframeSnippet(url)}`)
+              alert('คัดลอกลิงก์ + โค้ดฝังเว็บแล้ว')
+            }}
+            className="ios-btn bg-iosBg font-bold text-iosBlue"
+          >
+            🔗 ลิงก์/ฝัง
+          </button>
+        </div>
+        <div className="mt-2 grid grid-cols-2 gap-2">
           <button onClick={() => { onToggle(a.id); onClose() }} className="ios-btn bg-black text-white">
             {a.status === 'done' ? '↩️ ยังไม่เสร็จ' : '✅ เสร็จแล้ว'}
           </button>
-          <button
-            onClick={() => {
-              if (confirm(`ลบนัก "${a.client_name}" ใช่ไหม?`)) {
-                onDelete(a.id)
-                onClose()
-              }
-            }}
-            className="ios-btn bg-red-50 text-iosRed"
-          >
+          <button onClick={() => onAskDelete(a)} className="ios-btn bg-red-50 text-iosRed">
             🗑️ ลบ
           </button>
         </div>

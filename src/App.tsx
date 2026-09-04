@@ -130,7 +130,7 @@ export default function App() {
 
   return (
     <div className="mx-auto min-h-dvh w-full max-w-md bg-iosBg pb-28">
-      <header className="sticky top-0 z-10 bg-iosBg/80 px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur">
+      <header className="sticky top-0 z-10 bg-iosBg px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <div className="flex items-center gap-2">
           <button
             onClick={() => setDrawer(true)}
@@ -141,7 +141,7 @@ export default function App() {
           </button>
           <h1 className="text-[24px] font-extrabold leading-tight">นัดหมายทนาย</h1>
         </div>
-        <div className="mt-0.5 text-[13px] text-gray-500">
+        <div className="mt-0.5 text-[13px] text-gray-600">
           {hasCloud() ? '● ซิงก์สำนักงาน' : '○ ออฟไลน์ในเครื่อง'} · {items.length} นัด
           {!granted && (
             <button onClick={() => void ask()} className="ml-2 font-semibold text-iosBlue">
@@ -236,7 +236,7 @@ export default function App() {
               ['search', 'ค้นหา'],
             ] as [Tab, string][]
           ).map(([t, label]) => (
-            <button key={t} onClick={() => setTab(t)} className={`py-3 ${tab === t ? 'text-iosBlue' : 'text-gray-400'}`}>
+            <button key={t} onClick={() => setTab(t)} className={`py-3 ${tab === t ? 'text-iosBlue' : 'text-gray-500'}`}>
               {label}
             </button>
           ))}

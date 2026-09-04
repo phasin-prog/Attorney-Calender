@@ -33,7 +33,7 @@ export default function Drawer({
           {staff.map((s) => (
             <div key={s} className="flex items-center justify-between rounded-xl bg-iosBg px-3 py-2.5">
               <span className="text-[16px] font-semibold">{s}</span>
-              <button onClick={() => onRemoveStaff(s)} className="px-2 text-gray-400" aria-label={`ลบ ${s}`}>
+              <button onClick={() => onRemoveStaff(s)} className="px-2 text-gray-600" aria-label={`ลบ ${s}`}>
                 ✕
               </button>
             </div>

@@ -5,7 +5,7 @@ export default {
     extend: {
       colors: {
         iosBg: '#f2f2f7',
-        iosBlue: '#007aff',
+        iosBlue: '#0062cc',
         iosRed: '#ff3b30',
         iosOrange: '#ff9500',
       },

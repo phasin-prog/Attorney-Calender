@@ -21,7 +21,7 @@ export default function Timeline({
     <div className="flex flex-col gap-2">
       {items.map((a) => (
         <button key={a.id} onClick={() => onOpen(a)} className="ios-card p-3 text-left active:scale-[0.99]">
-          <div className={`text-[17px] font-bold ${a.status === 'done' ? 'text-gray-400 line-through' : ''}`}>
+          <div className={`text-[17px] font-bold ${a.status === 'done' ? 'text-gray-500 line-through' : ''}`}>
             {thaiTimeLabel(a.start_time)}–{thaiTimeLabel(a.end_time)} · {a.client_name}
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[14px] text-gray-600">

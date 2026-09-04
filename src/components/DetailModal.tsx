@@ -42,7 +42,7 @@ export default function DetailModal({
               </span>
             </div>
           </div>
-          <button onClick={onClose} className="rounded-full bg-iosBg px-3 py-2 text-gray-500" aria-label="ปิด">
+          <button onClick={onClose} className="rounded-full bg-iosBg px-3 py-2 text-gray-600" aria-label="ปิด">
             ✕
           </button>
         </div>

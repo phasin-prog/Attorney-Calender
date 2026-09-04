@@ -45,7 +45,7 @@ export const useAppointments = create<State>((set, get) => ({
       .order('start_time', { ascending: true })
       .limit(500)
     if (data) {
-      const list = data as Appointment[]
+      const list = (data as Appointment[]).map((r) => ({ ...r, side: r.side ?? '' }))
       set({ items: list, loaded: true })
       saveLocal(list)
     } else {
@@ -67,10 +67,10 @@ export const useAppointments = create<State>((set, get) => ({
       await supabase.from('appointments').insert({
         id: row.id,
         client_name: row.client_name,
-        phone: row.phone,
         date: row.date,
         start_time: row.start_time,
         end_time: row.end_time,
+        side: row.side,
         owner: row.owner,
         court: row.court,
         room: row.room,

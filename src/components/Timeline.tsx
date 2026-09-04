@@ -1,64 +1,48 @@
-import type { Appointment } from '../types'
-import { appleMapsLink, downloadICS, gcalLink, shareAppointment } from '../lib/share'
+import { SIDE_LABEL, type Appointment } from '../types'
+import { thaiTimeLabel } from '../lib/thai'
 
+/** แถวนัดแบบสั้น แตะเพื่อดูรายละเอียดเต็ม */
 export default function Timeline({
   items,
-  onToggle,
-  onDelete,
+  showDate,
+  onOpen,
 }: {
   items: Appointment[]
-  onToggle: (id: string) => void
-  onDelete: (id: string) => void
+  showDate?: boolean
+  onOpen: (a: Appointment) => void
 }) {
   if (items.length === 0)
     return (
       <div className="ios-card p-6 text-center text-gray-500">
-        วันนี้ว่าง — กด + เพื่อเพิ่มนัด
+        ไม่มีนัด — กด + เพื่อเพิ่มนัด
       </div>
     )
   return (
     <div className="flex flex-col gap-2">
       {items.map((a) => (
-        <div key={a.id} className="ios-card p-3">
-          <div className="flex items-start justify-between gap-2">
-            <button onClick={() => onToggle(a.id)} className="text-left" title="แตะเพื่อสลับเสร็จ/ยัง">
-              <div className={`text-[17px] font-bold ${a.status === 'done' ? 'text-gray-400 line-through' : ''}`}>
-                {a.start_time}–{a.end_time} · {a.client_name}
-              </div>
-              <div className="text-[14px] text-gray-600">
-                {a.court}
-                {a.room ? ` ${a.room}` : ''} · งาน: {a.owner}
-              </div>
-              {a.case_no || a.note ? (
-                <div className="text-[13px] text-gray-500">
-                  {[a.case_no, a.note].filter(Boolean).join(' · ')}
-                </div>
-              ) : null}
-            </button>
-            <button onClick={() => onDelete(a.id)} className="p-2 text-gray-400" aria-label="ลบ">
-              ✕
-            </button>
+        <button key={a.id} onClick={() => onOpen(a)} className="ios-card p-3 text-left active:scale-[0.99]">
+          <div className={`text-[17px] font-bold ${a.status === 'done' ? 'text-gray-400 line-through' : ''}`}>
+            {thaiTimeLabel(a.start_time)}–{thaiTimeLabel(a.end_time)} · {a.client_name}
           </div>
-          <div className="mt-2 flex flex-wrap gap-2 text-[14px]">
-            <a href={gcalLink(a)} target="_blank" rel="noreferrer" className="rounded-lg bg-iosBg px-3 py-2 font-semibold text-iosBlue">
-              GCal
-            </a>
-            <button onClick={() => downloadICS(a)} className="rounded-lg bg-iosBg px-3 py-2 font-semibold text-iosBlue">
-              .ics
-            </button>
-            <button onClick={() => void shareAppointment(a)} className="rounded-lg bg-iosBg px-3 py-2 font-semibold text-iosBlue">
-              แชร์
-            </button>
-            <a href={appleMapsLink(a.court)} target="_blank" rel="noreferrer" className="rounded-lg bg-iosBg px-3 py-2 font-semibold text-iosBlue">
-              Maps
-            </a>
-            {a.phone ? (
-              <a href={`tel:${a.phone}`} className="rounded-lg bg-iosBg px-3 py-2 font-semibold text-iosBlue">
-                โทร
-              </a>
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[14px] text-gray-600">
+            <span>
+              {showDate ? `${a.date} · ` : ''}
+              {a.court}
+              {a.room ? ` ${a.room}` : ''}
+            </span>
+          </div>
+          <div className="mt-1 flex flex-wrap gap-1.5 text-[12px] font-semibold">
+            <span className="rounded-full bg-iosBg px-2.5 py-1">งาน: {a.owner}</span>
+            {a.side ? (
+              <span className={`rounded-full px-2.5 py-1 ${a.side === 'plaintiff' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
+                ฝ่าย{SIDE_LABEL[a.side]}
+              </span>
+            ) : null}
+            {a.status === 'done' ? (
+              <span className="rounded-full bg-green-100 px-2.5 py-1 text-green-700">เสร็จแล้ว</span>
             ) : null}
           </div>
-        </div>
+        </button>
       ))}
     </div>
   )

@@ -2,10 +2,10 @@
 create table if not exists appointments (
   id uuid primary key default gen_random_uuid(),
   client_name text not null,
-  phone text,
   date date not null,
   start_time time not null,
   end_time time not null,
+  side text not null default '', -- '' | plaintiff (โจทก์) | defendant (จำเลย)
   owner text not null default 'ไม่ระบุ',
   court text not null default '',
   room text,

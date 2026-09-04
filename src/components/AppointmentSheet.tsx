@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { COURTS, DEFAULT_STAFF } from '../data/courts'
-import type { Appointment, NewAppointment } from '../types'
+import { COURTS } from '../data/courts'
+import type { Appointment, NewAppointment, Side } from '../types'
+import { thaiTimeWords } from '../lib/thai'
+import ThaiDateField from './ThaiDateField'
 
 interface Props {
   open: boolean
   date: string
+  staff: string[]
+  onAddStaff: (name: string) => void
   courtsInUse: string[]
-  ownersInUse: string[]
   dayItems: Appointment[]
   onClose: () => void
   onSave: (d: NewAppointment) => Promise<void>
@@ -16,13 +19,14 @@ function overlap(aS: string, aE: string, bS: string, bE: string): boolean {
   return aS < bE && bS < aE
 }
 
-export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse, dayItems, onClose, onSave }: Props) {
+export default function AppointmentSheet({ open, date, staff, onAddStaff, courtsInUse, dayItems, onClose, onSave }: Props) {
   const [client, setClient] = useState('')
-  const [phone, setPhone] = useState('')
+  const [side, setSide] = useState<Side>('')
   const [day, setDay] = useState(date)
   const [start, setStart] = useState('09:00')
   const [end, setEnd] = useState('10:00')
-  const [owner, setOwner] = useState(ownersInUse[0] ?? DEFAULT_STAFF[0])
+  const [owner, setOwner] = useState('')
+  const [newLawyer, setNewLawyer] = useState('')
   const [court, setCourt] = useState('')
   const [courtOpen, setCourtOpen] = useState(false)
   const [room, setRoom] = useState('')
@@ -31,20 +35,18 @@ export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse,
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    if (open) setDay(date)
-  }, [open, date])
+    if (open) {
+      setDay(date)
+      setOwner((o) => o || staff[0] || '')
+    }
+  }, [open, date, staff])
 
   const courtOptions = useMemo(() => {
     const q = court.trim()
     const all = [...new Set([...courtsInUse, ...COURTS])]
-    if (!q) return all.slice(0, 6)
-    return all.filter((c) => c.includes(q)).slice(0, 6)
+    if (!q) return all.slice(0, 8)
+    return all.filter((c) => c.includes(q)).slice(0, 8)
   }, [court, courtsInUse])
-
-  const ownerOptions = useMemo(
-    () => [...new Set([...ownersInUse, ...DEFAULT_STAFF])],
-    [ownersInUse],
-  )
 
   if (!open) return null
 
@@ -54,15 +56,15 @@ export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse,
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!client.trim() || !court.trim() || saving) return
+    if (!client.trim() || !court.trim() || !owner.trim() || saving) return
     setSaving(true)
     await onSave({
       client_name: client.trim(),
-      phone: phone.trim() || undefined,
       date: day,
       start_time: start,
       end_time: end,
-      owner: owner.trim() || 'ไม่ระบุ',
+      side,
+      owner: owner.trim(),
       court: court.trim(),
       room: room.trim() || undefined,
       case_no: caseNo.trim() || undefined,
@@ -71,7 +73,7 @@ export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse,
     })
     setSaving(false)
     setClient('')
-    setPhone('')
+    setSide('')
     setCourt('')
     setRoom('')
     setCaseNo('')
@@ -82,40 +84,86 @@ export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse,
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="absolute inset-x-0 bottom-0 mx-auto max-w-md rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
+      <div className="absolute inset-x-0 bottom-0 mx-auto max-h-[92dvh] max-w-md overflow-y-auto rounded-t-3xl bg-white p-4 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-xl">
         <div className="mx-auto mb-2 h-1.5 w-12 rounded-full bg-gray-300" />
         <div className="mb-2 text-[17px] font-bold">นัดใหม่</div>
         <form onSubmit={submit} className="flex flex-col gap-2">
           <input className="ios-input" placeholder="ชื่อลูกความ *" value={client} onChange={(e) => setClient(e.target.value)} autoFocus />
-          <div className="grid grid-cols-2 gap-2">
-            <input className="ios-input" placeholder="เบอร์โทร" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-            <select className="ios-input" value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="งานของใคร">
-              {ownerOptions.map((o) => (
-                <option key={o} value={o}>{o}</option>
+
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="ฝ่ายของเรา">
+            <button
+              type="button"
+              onClick={() => setSide(side === 'plaintiff' ? '' : 'plaintiff')}
+              className={`ios-btn ${side === 'plaintiff' ? 'bg-iosBlue text-white' : 'bg-iosBg text-gray-700'}`}
+            >
+              ⚖️ โจทก์
+            </button>
+            <button
+              type="button"
+              onClick={() => setSide(side === 'defendant' ? '' : 'defendant')}
+              className={`ios-btn ${side === 'defendant' ? 'bg-iosBlue text-white' : 'bg-iosBg text-gray-700'}`}
+            >
+              🛡️ จำเลย
+            </button>
+          </div>
+
+          <div>
+            <div className="mb-1 text-[13px] font-semibold text-gray-500">วัน เดือน ปี (พ.ศ.)</div>
+            <ThaiDateField value={day} onChange={setDay} />
+          </div>
+
+          <div>
+            <div className="mb-1 text-[13px] font-semibold text-gray-500">เวลา</div>
+            <div className="grid grid-cols-2 gap-2">
+              <input className="ios-input" type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="เริ่ม" />
+              <input className="ios-input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="จบ" />
+            </div>
+            <div className="mt-1 text-[13px] text-gray-500">
+              {thaiTimeWords(start)} – {thaiTimeWords(end)}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 text-[13px] font-semibold text-gray-500">งานของทนาย *</div>
+            <div className="flex flex-wrap gap-2">
+              {staff.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setOwner(s)}
+                  className={`rounded-full px-4 py-2 text-[15px] font-semibold ${owner === s ? 'bg-black text-white' : 'bg-iosBg text-gray-700'}`}
+                >
+                  {s}
+                </button>
               ))}
-            </select>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <input
+                className="ios-input"
+                placeholder="เพิ่มชื่อทนาย…"
+                value={newLawyer}
+                onChange={(e) => setNewLawyer(e.target.value)}
+              />
+              <button
+                type="button"
+                className="ios-btn shrink-0 bg-iosBg px-4 font-bold text-iosBlue"
+                onClick={() => {
+                  if (!newLawyer.trim()) return
+                  onAddStaff(newLawyer.trim())
+                  setOwner(newLawyer.trim())
+                  setNewLawyer('')
+                }}
+              >
+                + เพิ่ม
+              </button>
+            </div>
           </div>
-          <input
-            className="ios-input"
-            placeholder="งานของใคร (พิมพ์เพิ่มได้)"
-            value={owner}
-            onChange={(e) => setOwner(e.target.value)}
-            list="owner-list"
-          />
-          <datalist id="owner-list">
-            {ownerOptions.map((o) => (
-              <option key={o} value={o} />
-            ))}
-          </datalist>
-          <div className="grid grid-cols-3 gap-2">
-            <input className="ios-input" type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="วันที่" />
-            <input className="ios-input" type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="เริ่ม" />
-            <input className="ios-input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="จบ" />
-          </div>
+
           <div className="relative">
+            <div className="mb-1 text-[13px] font-semibold text-gray-500">ศาล / สถานที่ * ({COURTS.length} แห่ง + พิมพ์เพิ่มได้)</div>
             <input
               className="ios-input"
-              placeholder="ศาล / สถานที่ * (พิมพ์หรือเลือก)"
+              placeholder="พิมพ์ชื่อศาลหรือเลือก…"
               value={court}
               onChange={(e) => {
                 setCourt(e.target.value)
@@ -124,7 +172,7 @@ export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse,
               onFocus={() => setCourtOpen(true)}
             />
             {courtOpen && courtOptions.length > 0 && (
-              <div className="absolute inset-x-0 top-full z-10 mt-1 overflow-hidden rounded-xl border bg-white shadow-lg">
+              <div className="absolute inset-x-0 top-full z-10 mt-1 max-h-56 overflow-y-auto rounded-xl border bg-white shadow-lg">
                 {courtOptions.map((c) => (
                   <button
                     key={c}
@@ -141,13 +189,20 @@ export default function AppointmentSheet({ open, date, courtsInUse, ownersInUse,
               </div>
             )}
           </div>
+
           <div className="grid grid-cols-2 gap-2">
             <input className="ios-input" placeholder="ห้อง / บัลลังก์" value={room} onChange={(e) => setRoom(e.target.value)} />
             <input className="ios-input" placeholder="เลขคดี" value={caseNo} onChange={(e) => setCaseNo(e.target.value)} />
           </div>
-          <input className="ios-input" placeholder="โน้ต" value={note} onChange={(e) => setNote(e.target.value)} />
+          <textarea
+            className="ios-input min-h-[96px] py-3"
+            placeholder="โน้ตรายละเอียด…"
+            rows={4}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
           {clash && <div className="text-[14px] font-semibold text-iosOrange">⚠️ เวลาชนกับนัดอื่นในวันเดียวกัน</div>}
-          <button type="submit" disabled={saving || !client.trim() || !court.trim()} className="ios-btn bg-black text-white disabled:opacity-40">
+          <button type="submit" disabled={saving || !client.trim() || !court.trim() || !owner.trim()} className="ios-btn bg-black text-white disabled:opacity-40">
             {saving ? 'กำลังบันทึก…' : 'บันทึก (Enter)'}
           </button>
         </form>

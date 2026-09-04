@@ -59,9 +59,9 @@ export function thaiFullDate(date: string): string {
   return `วัน${dow}ที่ ${thaiDateLabel(date)}`
 }
 
-/** "09:30" -> "09:30 น." */
+/** "09:30" -> "09.30 น." (24 ชม. แบบไทย) */
 export function thaiTimeLabel(t: string): string {
-  return `${t} น.`
+  return `${t.replace(':', '.')} น.`
 }
 
 /** "09:30" -> "9 โมงเช้า 30 นาที" | "13:00" -> "บ่ายโมง" */

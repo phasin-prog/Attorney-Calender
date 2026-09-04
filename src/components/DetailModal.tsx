@@ -1,5 +1,6 @@
 import { SIDE_LABEL, type Appointment } from '../types'
 import { thaiFullDate, thaiTimeLabel, thaiTimeWords } from '../lib/thai'
+import { COURT_INFO } from '../data/courts'
 import { appleMapsLink, downloadICS, gcalLink, shareAppointment } from '../lib/share'
 
 /** กดนัดแล้วดูรายละเอียดแบบเต็ม */
@@ -16,6 +17,9 @@ export default function DetailModal({
 }) {
   if (!item) return null
   const a = item
+  const info = COURT_INFO[a.court]
+  const mapsQuery = info?.address ? `${a.court} ${info.address}` : a.court
+  const courtTel = info?.tel ? info.tel.split(/[ ,]/)[0].replace(/[^0-9]/g, '') : ''
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true">
       <div className="absolute inset-0 bg-black/30" onClick={onClose} />
@@ -61,6 +65,16 @@ export default function DetailModal({
               {a.court}
               {a.room ? ` ${a.room}` : ''}
             </dd>
+            {info?.address ? (
+              <dd className="mt-1 text-[14px] text-gray-600">{info.address}</dd>
+            ) : null}
+            {info?.tel ? (
+              <dd className="mt-1">
+                <a href={`tel:${courtTel}`} className="font-semibold text-iosBlue">
+                  📞 {info.tel}
+                </a>
+              </dd>
+            ) : null}
           </div>
           {a.case_no ? (
             <div>
@@ -86,7 +100,7 @@ export default function DetailModal({
           <button onClick={() => void shareAppointment(a)} className="rounded-xl bg-iosBg py-3 text-iosBlue">
             แชร์
           </button>
-          <a href={appleMapsLink(a.court)} target="_blank" rel="noreferrer" className="rounded-xl bg-iosBg py-3 text-center text-iosBlue">
+          <a href={appleMapsLink(mapsQuery)} target="_blank" rel="noreferrer" className="rounded-xl bg-iosBg py-3 text-center text-iosBlue">
             Maps
           </a>
         </div>

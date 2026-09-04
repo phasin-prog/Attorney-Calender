@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', 'Noto Sans Thai', sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background: #f2f2f7;
+  color: #1c1c1e;
+  overscroll-behavior-y: none;
+}
+
+@layer components {
+  .ios-card {
+    @apply bg-white rounded-2xl shadow-sm;
+  }
+  .ios-btn {
+    @apply min-h-[48px] rounded-xl font-semibold active:scale-[0.98] transition-transform;
+  }
+  .ios-input {
+    @apply w-full min-h-[48px] rounded-xl bg-iosBg px-4 text-[16px] outline-none focus:ring-2 focus:ring-iosBlue;
+  }
+}

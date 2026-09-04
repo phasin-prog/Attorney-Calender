@@ -30,7 +30,7 @@ export default function DetailModal({
         <div className="flex items-start justify-between gap-2">
           <div>
             <div className="text-[22px] font-extrabold">{a.client_name}</div>
-            <div className="mt-1 flex flex-wrap gap-1.5 text-[13px] font-semibold">
+            <div className="mt-1 flex flex-wrap gap-1.5 text-[12px] font-semibold">
               {a.side ? (
                 <span className={`rounded-full px-2.5 py-1 ${a.side === 'plaintiff' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
                   ฝ่าย{SIDE_LABEL[a.side]}
@@ -49,26 +49,26 @@ export default function DetailModal({
 
         <dl className="mt-4 flex flex-col gap-3 text-[16px]">
           <div>
-            <dt className="text-[13px] font-semibold text-gray-500">📅 วันนัด</dt>
+            <dt className="text-[12px] font-semibold text-gray-500">📅 วันนัด</dt>
             <dd className="font-semibold">{thaiFullDate(a.date)}</dd>
           </div>
           <div>
-            <dt className="text-[13px] font-semibold text-gray-500">⏰ เวลา</dt>
+            <dt className="text-[12px] font-semibold text-gray-500">⏰ เวลา</dt>
             <dd className="font-semibold">
               {thaiTimeLabel(a.start_time)} – {thaiTimeLabel(a.end_time)}
             </dd>
-            <dd className="text-[14px] text-gray-500">
+            <dd className="text-[16px] text-gray-500">
               {thaiTimeWords(a.start_time)} ถึง {thaiTimeWords(a.end_time)}
             </dd>
           </div>
           <div>
-            <dt className="text-[13px] font-semibold text-gray-500">⚖️ สถานที่</dt>
+            <dt className="text-[12px] font-semibold text-gray-500">⚖️ สถานที่</dt>
             <dd className="font-semibold">
               {a.court}
               {a.room ? ` ${a.room}` : ''}
             </dd>
             {info?.address ? (
-              <dd className="mt-1 text-[14px] text-gray-600">{info.address}</dd>
+              <dd className="mt-1 text-[16px] text-gray-600">{info.address}</dd>
             ) : null}
             {info?.tel ? (
               <dd className="mt-1">
@@ -80,19 +80,19 @@ export default function DetailModal({
           </div>
           {a.case_no ? (
             <div>
-              <dt className="text-[13px] font-semibold text-gray-500">📁 เลขคดี</dt>
+              <dt className="text-[12px] font-semibold text-gray-500">📁 เลขคดี</dt>
               <dd className="font-semibold">{a.case_no}</dd>
             </div>
           ) : null}
           {a.note ? (
             <div>
-              <dt className="text-[13px] font-semibold text-gray-500">📝 โน้ต</dt>
+              <dt className="text-[12px] font-semibold text-gray-500">📝 โน้ต</dt>
               <dd className="whitespace-pre-wrap rounded-xl bg-iosBg p-3">{a.note}</dd>
             </div>
           ) : null}
         </dl>
 
-        <div className="mt-4 grid grid-cols-4 gap-2 text-[14px] font-semibold">
+        <div className="mt-4 grid grid-cols-4 gap-2 text-[16px] font-semibold">
           <a href={gcalLink(a)} target="_blank" rel="noreferrer" className="rounded-xl bg-iosBg py-3 text-center text-iosBlue">
             GCal
           </a>

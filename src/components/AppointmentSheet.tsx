@@ -127,23 +127,23 @@ export default function AppointmentSheet({ open, date, initial, staff, onAddStaf
           </div>
 
           <div>
-            <div className="mb-1 text-[13px] font-semibold text-gray-500">วัน เดือน ปี (พ.ศ.)</div>
+            <div className="mb-1 text-[12px] font-semibold text-gray-500">วัน เดือน ปี (พ.ศ.)</div>
             <ThaiDateField value={day} onChange={setDay} />
           </div>
 
           <div>
-            <div className="mb-1 text-[13px] font-semibold text-gray-500">เวลา</div>
+            <div className="mb-1 text-[12px] font-semibold text-gray-500">เวลา</div>
             <div className="grid grid-cols-2 gap-2">
               <input className="ios-input" type="time" value={start} onChange={(e) => setStart(e.target.value)} aria-label="เริ่ม" />
               <input className="ios-input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} aria-label="จบ" />
             </div>
-            <div className="mt-1 text-[13px] text-gray-500">
+            <div className="mt-1 text-[12px] text-gray-500">
               {thaiTimeWords(start)} – {thaiTimeWords(end)}
             </div>
           </div>
 
           <div>
-            <div className="mb-1 text-[13px] font-semibold text-gray-500">งานของทนาย *</div>
+            <div className="mb-1 text-[12px] font-semibold text-gray-500">งานของทนาย *</div>
             <div className="flex flex-wrap gap-2">
               {staff.map((s) => (
                 <button
@@ -179,7 +179,7 @@ export default function AppointmentSheet({ open, date, initial, staff, onAddStaf
           </div>
 
           <div className="relative">
-            <div className="mb-1 text-[13px] font-semibold text-gray-500">ศาล / สถานที่ * ({COURTS.length} แห่ง + พิมพ์เพิ่มได้)</div>
+            <div className="mb-1 text-[12px] font-semibold text-gray-500">ศาล / สถานที่ * ({COURTS.length} แห่ง + พิมพ์เพิ่มได้)</div>
             <input
               className="ios-input"
               placeholder="พิมพ์ชื่อศาลหรือเลือก…"

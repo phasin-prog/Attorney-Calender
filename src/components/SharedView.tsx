@@ -40,9 +40,9 @@ export default function SharedView({ code }: { code: string }) {
   return (
     <div className="mx-auto min-h-dvh w-full max-w-md bg-iosBg px-3 py-6">
       <div className="ios-card p-5">
-        <div className="text-[13px] font-semibold text-gray-500">📌 นัดหมายทนาย (แชร์มาให้ดู)</div>
+        <div className="text-[12px] font-semibold text-gray-500">📌 นัดหมายทนาย (แชร์มาให้ดู)</div>
         <div className="mt-1 text-[24px] font-extrabold">{d.n}</div>
-        <div className="mt-1 flex flex-wrap gap-1.5 text-[13px] font-semibold">
+        <div className="mt-1 flex flex-wrap gap-1.5 text-[12px] font-semibold">
           {d.sd ? (
             <span className={`rounded-full px-2.5 py-1 ${d.sd === 'plaintiff' ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'}`}>
               ฝ่าย{SIDE_LABEL[d.sd]}
@@ -52,42 +52,42 @@ export default function SharedView({ code }: { code: string }) {
         </div>
         <dl className="mt-4 flex flex-col gap-3 text-[16px]">
           <div>
-            <dt className="text-[13px] font-semibold text-gray-500">📅 วันนัด</dt>
+            <dt className="text-[12px] font-semibold text-gray-500">📅 วันนัด</dt>
             <dd className="font-semibold">{thaiFullDate(d.d)}</dd>
           </div>
           <div>
-            <dt className="text-[13px] font-semibold text-gray-500">⏰ เวลา</dt>
+            <dt className="text-[12px] font-semibold text-gray-500">⏰ เวลา</dt>
             <dd className="font-semibold">
               {thaiTimeLabel(d.s)} – {thaiTimeLabel(d.e)}
             </dd>
-            <dd className="text-[14px] text-gray-500">
+            <dd className="text-[16px] text-gray-500">
               {thaiTimeWords(d.s)} ถึง {thaiTimeWords(d.e)}
             </dd>
           </div>
           <div>
-            <dt className="text-[13px] font-semibold text-gray-500">⚖️ สถานที่</dt>
+            <dt className="text-[12px] font-semibold text-gray-500">⚖️ สถานที่</dt>
             <dd className="font-semibold">
               {d.c}
               {d.r ? ` ${d.r}` : ''}
             </dd>
             {info?.address ? (
-              <dd className="mt-1 text-[14px] text-gray-600">{info.address}</dd>
+              <dd className="mt-1 text-[16px] text-gray-600">{info.address}</dd>
             ) : null}
           </div>
           {d.k ? (
             <div>
-              <dt className="text-[13px] font-semibold text-gray-500">📁 เลขคดี</dt>
+              <dt className="text-[12px] font-semibold text-gray-500">📁 เลขคดี</dt>
               <dd className="font-semibold">{d.k}</dd>
             </div>
           ) : null}
           {d.t ? (
             <div>
-              <dt className="text-[13px] font-semibold text-gray-500">📝 โน้ต</dt>
+              <dt className="text-[12px] font-semibold text-gray-500">📝 โน้ต</dt>
               <dd className="whitespace-pre-wrap rounded-xl bg-iosBg p-3">{d.t}</dd>
             </div>
           ) : null}
         </dl>
-        <div className="mt-4 grid grid-cols-3 gap-2 text-[14px] font-semibold">
+        <div className="mt-4 grid grid-cols-3 gap-2 text-[16px] font-semibold">
           <a href={gcalLink(a)} target="_blank" rel="noreferrer" className="rounded-xl bg-iosBg py-3 text-center text-iosBlue">
             GCal
           </a>

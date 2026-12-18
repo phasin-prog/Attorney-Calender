@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { ClerkProvider, useAuth as useClerkAuth, useClerk, useUser } from '@clerk/clerk-react'
+import { ClerkProvider, useAuth as useClerkAuth, useClerk, useUser } from '@clerk/react'
 import { setClerkTokenGetter, supabase } from './lib/supabase'
 import { CLERK_JWT_TEMPLATE, CLERK_PUBLISHABLE_KEY } from './lib/clerkConfig'
 import { useAuth, type AppRole } from './store/useAuth'

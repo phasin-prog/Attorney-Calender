@@ -1,4 +1,4 @@
-import { SignIn } from '@clerk/clerk-react'
+import { SignIn } from '@clerk/react'
 
 /** ฝังหน้าล็อกอินของ Clerk ในหน้าต่างของเรา (โหลดเฉพาะเมื่อผู้ใช้เลือกวิธี Clerk) */
 export default function ClerkSignInPanel() {

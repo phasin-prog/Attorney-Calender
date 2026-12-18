@@ -9,6 +9,14 @@ export interface UserProfile {
   full_name: string
   role: AppRole
   is_active: boolean
+  email?: string
+}
+
+export interface ClerkIdentity {
+  id: string
+  fullName: string
+  email: string
+  role: AppRole
 }
 
 export const ROLE_LABEL: Record<AppRole, string> = {
@@ -22,7 +30,11 @@ interface AuthState {
   session: Session | null
   profile: UserProfile | null
   profileLoading: boolean
+  clerkUser: ClerkIdentity | null
+  clerkSignOut: (() => Promise<void>) | null
   init: () => void
+  setClerkUser: (u: ClerkIdentity | null) => void
+  setClerkSignOut: (fn: (() => Promise<void>) | null) => void
   signIn: (email: string, password: string) => Promise<string | null>
   signOut: () => Promise<void>
 }
@@ -35,17 +47,21 @@ async function fetchProfile(session: Session | null): Promise<UserProfile | null
   try {
     const { data, error } = await supabase
       .from('user_profiles')
-      .select('user_id, full_name, role, is_active')
+      .select('user_id, full_name, role, is_active, email')
       .eq('user_id', user.id)
       .maybeSingle()
-    if (!error && data) return data as UserProfile
+    if (!error && data) {
+      const p = data as UserProfile
+      return { ...p, user_id: String(p.user_id) }
+    }
   } catch {
     /* ตาราง profile ยังไม่ถูกสร้าง → ใช้ค่าสำรองด้านล่าง */
   }
-  // fallback: ผู้ที่ล็อกอินสำเร็จแต่ยังไม่มีโปรไฟล์ (ก่อนรัน auth_roles.sql) ให้แก้ไขได้แบบ staff
+  // fallback: ผู้ที่ล็อกอินสำเร็จแต่ยังไม่มีโปรไฟล์ (ก่อนรัน auth_roles.sql)
   return {
     user_id: user.id,
     full_name: (user.user_metadata?.full_name as string) || user.email?.split('@')[0] || 'ผู้ใช้งาน',
+    email: user.email,
     role: 'staff',
     is_active: true,
   }
@@ -56,6 +72,8 @@ export const useAuth = create<AuthState>((set, get) => ({
   session: null,
   profile: null,
   profileLoading: false,
+  clerkUser: null,
+  clerkSignOut: null,
   init: () => {
     if (started) return
     started = true
@@ -67,7 +85,6 @@ export const useAuth = create<AuthState>((set, get) => ({
     const applySession = async (session: Session | null) => {
       set({ session, profileLoading: Boolean(session) })
       const profile = await fetchProfile(session)
-      // กัน race: ถ้า session เปลี่ยนไปแล้วให้ข้ามผลเก่า
       if (get().session?.user.id !== session?.user.id) return
       set({ profile, ready: true, profileLoading: false })
     }
@@ -76,6 +93,8 @@ export const useAuth = create<AuthState>((set, get) => ({
       void applySession(session)
     })
   },
+  setClerkUser: (u) => set({ clerkUser: u, ready: true }),
+  setClerkSignOut: (fn) => set({ clerkSignOut: fn }),
   signIn: async (email, password) => {
     if (!supabase) return 'โหมดออฟไลน์ไม่รองรับการเข้าสู่ระบบ'
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
@@ -87,15 +106,25 @@ export const useAuth = create<AuthState>((set, get) => ({
     return null
   },
   signOut: async () => {
+    const clerkOut = get().clerkSignOut
     if (supabase) await supabase.auth.signOut()
-    set({ session: null, profile: null })
+    set({ session: null, profile: null, clerkUser: null })
+    if (clerkOut) await clerkOut()
   },
 }))
 
-export function permissions(state: Pick<AuthState, 'session' | 'profile'>) {
-  const signedIn = Boolean(state.session)
-  const active = state.profile?.is_active !== false
-  const role: AppRole = signedIn ? (active ? state.profile?.role ?? 'staff' : 'viewer') : 'viewer'
+export function permissions(
+  state: Pick<AuthState, 'session' | 'profile' | 'clerkUser'>,
+) {
+  const hasClerk = Boolean(state.clerkUser)
+  const hasSupabase = Boolean(state.session)
+  const signedIn = hasClerk || hasSupabase
+  const active = hasClerk ? true : state.profile?.is_active !== false
+  const role: AppRole = signedIn
+    ? active
+      ? (hasClerk ? state.clerkUser!.role : (state.profile?.role ?? 'staff'))
+      : 'viewer'
+    : 'viewer'
   const canEdit = signedIn && active && (role === 'admin' || role === 'staff')
   const isAdmin = signedIn && active && role === 'admin'
   return { signedIn, role, canEdit, isAdmin }

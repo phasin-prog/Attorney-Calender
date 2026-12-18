@@ -56,9 +56,11 @@ export default function App() {
 function AppMain() {
   const session = useAuth((s) => s.session)
   const profile = useAuth((s) => s.profile)
+  const clerkUser = useAuth((s) => s.clerkUser)
   const authReady = useAuth((s) => s.ready)
   const signOut = useAuth((s) => s.signOut)
-  const { signedIn, role, canEdit } = permissions({ session, profile })
+  const { signedIn, role, canEdit } = permissions({ session, profile, clerkUser })
+  const displayName = clerkUser?.fullName ?? profile?.full_name ?? session?.user.email ?? ''
   const [loginOpen, setLoginOpen] = useState(false)
   const {
     items,
@@ -152,10 +154,10 @@ function AppMain() {
   // เปลี่ยนสถานะล็อกอิน → ปิดหน้าล็อกอิน + ดึงข้อมูลล่าสุดตามสิทธิ์
   useEffect(() => {
     if (!authReady) return
-    if (session) setLoginOpen(false)
+    if (signedIn) setLoginOpen(false)
     void fetchAll()
     void fetchCases()
-  }, [authReady, session?.user.id, fetchAll, fetchCases])
+  }, [authReady, signedIn, session?.user.id, clerkUser?.id, fetchAll, fetchCases])
 
   // ผู้เยี่ยมชมเห็นเฉพาะตารางนัดหมาย (ไม่เห็นแดชบอร์ด/คดี)
   useEffect(() => {
@@ -406,8 +408,8 @@ function AppMain() {
             <span className="inline-flex items-center gap-1.5">
               <span className={`h-1.5 w-1.5 rounded-full ${hasCloud() ? 'bg-emerald-600' : 'bg-gray-400'}`} />
               {hasCloud() ? 'ซิงก์สำนักงาน' : 'ออฟไลน์ในเครื่อง'} · {items.length} นัด
-              {profile?.full_name ? ` · ${profile.full_name}` : ''}
-              {role === 'viewer' ? ' · ดูอย่างเดียว' : ''}
+              {displayName ? ` · ${displayName}` : ''}
+              {role === 'admin' ? ' · ผู้ดูแลระบบ' : role === 'viewer' ? ' · ดูอย่างเดียว' : ''}
             </span>
           )}
           {!loaded && items.length > 0 && <span>· กำลังอัปเดต…</span>}
@@ -672,7 +674,7 @@ function AppMain() {
             items={items}
             pinnedStaff={ownersInUse}
             canEdit={canEdit}
-            profileName={profile?.full_name ?? session?.user.email ?? undefined}
+            profileName={displayName || undefined}
             roleLabel={signedIn ? ROLE_LABEL[role] : undefined}
             onLogin={!signedIn ? () => { setDrawer(false); setLoginOpen(true) } : undefined}
             onSignOut={

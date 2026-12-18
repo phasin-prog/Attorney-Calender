@@ -1,18 +1,35 @@
 -- ============================================================================
--- ระบบล็อกอิน + สิทธิ์การใช้งาน (Guest อ่านอย่างเดียว / staff แก้ไข / admin จัดการ)
+-- ระบบล็อกอิน + สิทธิ์การใช้งาน (Guest อ่านอย่างเดียว / staff แก้ไข / admin ดูแลทั้งเว็บ)
+-- รองรับทั้ง Supabase Auth และ Clerk (ผ่าน Supabase Third-party Auth JWT)
 -- รันหลัง schema.sql และ cases_schema.sql — รันซ้ำได้
--- รหัสผ่านถูกเก็บแบบ hash (bcrypt) โดย Supabase Auth ไม่เก็บ plaintext
 -- ============================================================================
 
--- 1) โปรไฟล์ผู้ใช้ + role ผูกกับ auth.users
+-- 1) โปรไฟล์ผู้ใช้ (user_id เป็นข้อความ: รองรับทั้ง uuid ของ Supabase และ user_xxx ของ Clerk)
 create table if not exists public.user_profiles (
-  user_id uuid primary key references auth.users(id) on delete cascade,
+  user_id text primary key,
   full_name text not null default '',
+  email text not null default '',
   role text not null default 'staff' check (role in ('admin', 'staff', 'viewer')),
   is_active boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- อัปเกรดจากตารางเวอร์ชันก่อน (uuid + FK auth.users) ให้เป็น text
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'user_profiles' and column_name = 'user_id'
+      and data_type = 'uuid'
+  ) then
+    execute 'alter table public.user_profiles drop constraint if exists user_profiles_user_id_fkey';
+    execute 'alter table public.user_profiles alter column user_id type text using user_id::text';
+  end if;
+  execute 'alter table public.user_profiles add column if not exists email text not null default ''''';
+  execute 'alter table public.user_profiles add column if not exists updated_at timestamptz not null default now()';
+end
+$$;
 
 alter table public.user_profiles enable row level security;
 
@@ -25,8 +42,11 @@ stable
 as $$
   select exists (
     select 1 from public.user_profiles
-    where user_id = auth.uid() and is_active = true and role in ('admin', 'staff')
-  );
+    where user_id = (auth.jwt() ->> 'sub')
+      and is_active = true
+      and role in ('admin', 'staff')
+  )
+  or lower(coalesce(auth.jwt() ->> 'email', '')) = lower('phasinxpasumart@gmail.com');
 $$;
 
 create or replace function public.is_admin()
@@ -38,8 +58,11 @@ stable
 as $$
   select exists (
     select 1 from public.user_profiles
-    where user_id = auth.uid() and is_active = true and role = 'admin'
-  );
+    where user_id = (auth.jwt() ->> 'sub')
+      and is_active = true
+      and role = 'admin'
+  )
+  or lower(coalesce(auth.jwt() ->> 'email', '')) = lower('phasinxpasumart@gmail.com');
 $$;
 
 grant execute on function public.is_office_member() to anon, authenticated;
@@ -53,7 +76,20 @@ drop policy if exists "Profiles admin write" on public.user_profiles;
 create policy "Profiles admin write" on public.user_profiles
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
--- สร้างโปรไฟล์อัตโนมัติเมื่อมีผู้สมัคร/ถูกสร้างใน auth.users (คนแรกเป็น admin)
+-- ผู้ใช้ Clerk ที่ล็อกอินแล้วสร้างโปรไฟล์ของตัวเองได้ (เฉพาะ role staff/viewer เท่านั้น)
+drop policy if exists "Profiles self insert" on public.user_profiles;
+create policy "Profiles self insert" on public.user_profiles
+  for insert to authenticated
+  with check (
+    user_id = (auth.jwt() ->> 'sub')
+    and role in ('staff', 'viewer')
+    and is_active = true
+  );
+
+grant select on table public.user_profiles to authenticated;
+grant insert, update, delete on table public.user_profiles to authenticated;
+
+-- สร้างโปรไฟล์อัตโนมัติเมื่อมีผู้ใช้ใหม่ใน Supabase Auth (คนแรกเป็น admin)
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -64,10 +100,11 @@ declare
   cnt integer;
 begin
   select count(*) into cnt from public.user_profiles;
-  insert into public.user_profiles (user_id, full_name, role, is_active)
+  insert into public.user_profiles (user_id, full_name, email, role, is_active)
   values (
-    new.id,
+    new.id::text,
     coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(coalesce(new.email, ''), '@', 1)),
+    coalesce(new.email, ''),
     case when cnt = 0 then 'admin' else 'staff' end,
     true
   )
@@ -81,23 +118,23 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- backfill ผู้ใช้ที่มีอยู่แล้ว (คนแรกสุดเป็น admin ที่เหลือ staff)
-insert into public.user_profiles (user_id, full_name, role, is_active)
+-- backfill ผู้ใช้ Supabase Auth ที่มีอยู่แล้ว
+insert into public.user_profiles (user_id, full_name, email, role, is_active)
 select
-  u.id,
+  u.id::text,
   coalesce(nullif(u.raw_user_meta_data->>'full_name', ''), split_part(coalesce(u.email, ''), '@', 1)),
+  coalesce(u.email, ''),
   case when row_number() over (order by u.created_at) = 1 then 'admin' else 'staff' end,
   true
 from auth.users u
 on conflict (user_id) do nothing;
 
 -- เจ้าของระบบ (อีเมลผู้ดูแลหลัก) เป็น admin เสมอ
-update public.user_profiles p
+update public.user_profiles
 set role = 'admin', is_active = true, updated_at = now()
-from auth.users u
-where u.id = p.user_id and lower(u.email) = lower('phasinxpasumart@gmail.com');
+where lower(email) = lower('phasinxpasumart@gmail.com');
 
--- 2) ตาราง appointments: guest อ่านได้อย่างเดียว, สมาชิกที่ active เขียนได้
+-- 2) ตาราง appointments: guest อ่านได้อย่างเดียว, สมาชิก active (admin/staff) เขียนได้
 alter table public.appointments enable row level security;
 
 drop policy if exists "office all" on public.appointments;
@@ -170,8 +207,7 @@ begin
 end
 $$;
 
--- หมายเหตุการตั้งค่าผู้ใช้:
---   - สร้างผู้ใช้ที่ Supabase Dashboard → Authentication → Users → Add user
---   - คนแรกจะเป็น admin อัตโนมัติ; คนถัดไปเป็น staff
---   - เปลี่ยนสิทธิ์ได้ที่ SQL: update public.user_profiles set role = 'viewer' where user_id = '...';
---   - ระงับการใช้งาน: update public.user_profiles set is_active = false where user_id = '...';
+-- ตั้งค่าสิทธิ์เพิ่มเติม:
+--   update public.user_profiles set role = 'viewer' where lower(email) = lower('someone@example.com');
+--   update public.user_profiles set is_active = false where lower(email) = lower('someone@example.com');
+--   Clerk: ดูวิธีตั้งค่าใน supabase/CLERK_SETUP.md

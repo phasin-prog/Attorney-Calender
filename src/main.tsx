@@ -1,9 +1,10 @@
 import React, { lazy, Suspense } from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { hasClerkConfig } from './lib/clerkConfig'
 import './index.css'
 
-const hasClerk = Boolean(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY)
+const hasClerk = hasClerkConfig
 const ClerkRoot = lazy(() => import('./ClerkRoot'))
 
 function Root() {

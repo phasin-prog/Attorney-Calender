@@ -29,11 +29,36 @@ function preconnectSupabase(url: string | undefined): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
+  // รองรับชื่อ env ของ Clerk หลายแบบ (Vercel/Clerk integration อาจตั้ง NEXT_PUBLIC_ หรือ CLERK_)
+  const clerkKey =
+    env.VITE_CLERK_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY ||
+    env.CLERK_PUBLISHABLE_KEY ||
+    ''
+  const clerkTemplate =
+    env.VITE_CLERK_JWT_TEMPLATE ||
+    env.NEXT_PUBLIC_CLERK_JWT_TEMPLATE ||
+    env.CLERK_JWT_TEMPLATE ||
+    'supabase'
+  const supabaseUrl =
+    env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || ''
+  const supabaseAnon =
+    env.VITE_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+    ''
   return {
     base: './',
+    define: {
+      __CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkKey),
+      __CLERK_JWT_TEMPLATE__: JSON.stringify(clerkTemplate),
+      __SUPABASE_URL__: JSON.stringify(supabaseUrl),
+      __SUPABASE_ANON_KEY__: JSON.stringify(supabaseAnon),
+    },
     plugins: [
       react(),
-      preconnectSupabase(env.VITE_SUPABASE_URL),
+      preconnectSupabase(supabaseUrl),
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'icon-512.png'],

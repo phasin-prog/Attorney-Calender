@@ -1,7 +1,13 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+const url =
+  (typeof __SUPABASE_URL__ !== 'undefined' && __SUPABASE_URL__) ||
+  (import.meta.env.VITE_SUPABASE_URL as string | undefined) ||
+  undefined
+const anon =
+  (typeof __SUPABASE_ANON_KEY__ !== 'undefined' && __SUPABASE_ANON_KEY__) ||
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+  undefined
 
 /**
  * มี client สองตัว:

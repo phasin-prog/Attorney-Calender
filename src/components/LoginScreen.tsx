@@ -1,9 +1,10 @@
 import { lazy, Suspense, useState } from 'react'
 import { useAuth } from '../store/useAuth'
+import { hasClerkConfig } from '../lib/clerkConfig'
 import { useModal } from '../hooks/useModal'
 import Icon from './Icon'
 
-const hasClerk = Boolean(import.meta.env.VITE_CLERK_PUBLISHABLE_KEY)
+const hasClerk = hasClerkConfig
 const ClerkSignInPanel = lazy(() => import('./ClerkSignInPanel'))
 
 /** หน้าต่างเข้าสู่ระบบ (โหมดผู้เยี่ยมชมยังดูนัดอย่างเดียวได้โดยไม่ต้องล็อกอิน) */

@@ -1,10 +1,11 @@
 import { useEffect, type ReactNode } from 'react'
 import { ClerkProvider, useAuth as useClerkAuth, useClerk, useUser } from '@clerk/clerk-react'
 import { setClerkTokenGetter, supabase } from './lib/supabase'
+import { CLERK_JWT_TEMPLATE, CLERK_PUBLISHABLE_KEY } from './lib/clerkConfig'
 import { useAuth, type AppRole } from './store/useAuth'
 
-const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string | undefined
-const JWT_TEMPLATE = (import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined) || 'supabase'
+const PUBLISHABLE_KEY = CLERK_PUBLISHABLE_KEY
+const JWT_TEMPLATE = CLERK_JWT_TEMPLATE
 const ADMIN_EMAIL = 'phasinxpasumart@gmail.com'
 
 function normalizeRole(value: unknown): AppRole | null {

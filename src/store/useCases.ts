@@ -310,6 +310,47 @@ export const useCases = create<State>((set, get) => ({
   },
 }))
 
+type Channel = ReturnType<NonNullable<typeof supabase>['channel']>
+let realtimeChannel: Channel | null = null
+
+/** รับการเปลี่ยนแปลงคดีจากเครื่องอื่นแบบ Realtime */
+export function subscribeCasesRealtime(): () => void {
+  const client = supabase
+  if (!client || realtimeChannel) return () => {}
+  realtimeChannel = client
+    .channel('legal-cases-sync')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'legal_cases' }, (payload) => {
+      const current = useCases.getState().cases
+      const map = new Map(current.map((c) => [c.id, c]))
+      if (payload.eventType === 'DELETE') {
+        const oldRow = (payload.old ?? {}) as Partial<LegalCase>
+        if (oldRow.id && !outbox[oldRow.id]) map.delete(oldRow.id)
+      } else {
+        const row = (payload.new ?? {}) as LegalCase
+        if (row.id) {
+          const op = outbox[row.id]
+          if (!op) {
+            if (row.deleted_at) map.delete(row.id)
+            else map.set(row.id, normalize(row))
+          } else if (op.type === 'delete') {
+            map.delete(row.id)
+          } else {
+            map.set(row.id, op.row)
+          }
+        }
+      }
+      const list = [...map.values()].sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''))
+      useCases.setState({ cases: list })
+      saveLocal(list)
+    })
+    .subscribe()
+  const channel = realtimeChannel
+  return () => {
+    if (realtimeChannel === channel) realtimeChannel = null
+    void client.removeChannel(channel)
+  }
+}
+
 if (typeof window !== 'undefined' && supabase) {
   window.addEventListener('online', () => {
     if (Object.keys(outbox).length > 0) retryNow()

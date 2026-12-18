@@ -14,12 +14,16 @@ export default function DetailModal({
   onToggle,
   onEdit,
   onAskDelete,
+  canEdit = true,
+  onRequireLogin,
 }: {
   item: Appointment | null
   onClose: () => void
   onToggle: (id: string) => void
   onEdit: (a: Appointment) => void
   onAskDelete: (a: Appointment) => void
+  canEdit?: boolean
+  onRequireLogin?: () => void
 }) {
   const panelRef = useModal<HTMLDivElement>(!!item, onClose)
   if (!item) return null
@@ -134,38 +138,54 @@ export default function DetailModal({
           <ActionLink href={appleMapsLink(mapsQuery)} icon="navigation" label="แผนที่" />
         </div>
         <div className="mt-2 grid grid-cols-2 gap-2">
-          <button onClick={() => onEdit(a)} className="ios-btn bg-iosBg font-bold text-iosBlue">
-            <Icon name="edit" size={17} />
-            แก้ไข
-          </button>
+          {canEdit && (
+            <button onClick={() => onEdit(a)} className="ios-btn bg-iosBg font-bold text-iosBlue">
+              <Icon name="edit" size={17} />
+              แก้ไข
+            </button>
+          )}
           <button
             onClick={async () => {
               const url = shareUrl(encodeShare(a))
               await navigator.clipboard.writeText(`${url}\n\nโค้ดฝังเว็บ:\n${iframeSnippet(url)}`)
               alert('คัดลอกลิงก์ + โค้ดฝังเว็บแล้ว')
             }}
-            className="ios-btn bg-iosBg font-bold text-iosBlue"
+            className={`ios-btn bg-iosBg font-bold text-iosBlue ${canEdit ? '' : 'col-span-2'}`}
           >
             <Icon name="link" size={17} />
             ลิงก์แชร์
           </button>
         </div>
-        <div className="mt-2 grid grid-cols-2 gap-2">
-          <button
-            onClick={() => {
-              onToggle(a.id)
-              onClose()
-            }}
-            className="ios-btn bg-ink font-bold text-white"
-          >
-            <Icon name={a.status === 'done' ? 'refresh' : 'check'} size={17} />
-            {a.status === 'done' ? 'ยังไม่เสร็จ' : 'เสร็จแล้ว'}
-          </button>
-          <button onClick={() => onAskDelete(a)} className="ios-btn bg-red-50 font-bold text-iosRed">
-            <Icon name="trash" size={17} />
-            ลบ
-          </button>
-        </div>
+        {canEdit ? (
+          <div className="mt-2 grid grid-cols-2 gap-2">
+            <button
+              onClick={() => {
+                onToggle(a.id)
+                onClose()
+              }}
+              className="ios-btn bg-ink font-bold text-white"
+            >
+              <Icon name={a.status === 'done' ? 'refresh' : 'check'} size={17} />
+              {a.status === 'done' ? 'ยังไม่เสร็จ' : 'เสร็จแล้ว'}
+            </button>
+            <button onClick={() => onAskDelete(a)} className="ios-btn bg-red-50 font-bold text-iosRed">
+              <Icon name="trash" size={17} />
+              ลบ
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 flex flex-col items-center gap-2 rounded-[14px] border border-line bg-[#F8F6F1] p-3 text-center">
+            <div className="flex items-center gap-1.5 text-[13px] text-muted">
+              <Icon name="lock" size={14} />
+              โหมดดูอย่างเดียว — แก้ไขหรือลบไม่ได้
+            </div>
+            {onRequireLogin && (
+              <button onClick={onRequireLogin} className="ios-btn w-full bg-ink font-bold text-white">
+                เข้าสู่ระบบเพื่อแก้ไข
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

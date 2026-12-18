@@ -14,6 +14,10 @@ export default function Drawer({
   onRemoveStaff,
   items,
   pinnedStaff = [],
+  canEdit = true,
+  profileName,
+  roleLabel,
+  onLogin,
   onSignOut,
 }: {
   open: boolean
@@ -23,6 +27,10 @@ export default function Drawer({
   onRemoveStaff: (name: string) => void
   items: Appointment[]
   pinnedStaff?: string[]
+  canEdit?: boolean
+  profileName?: string
+  roleLabel?: string
+  onLogin?: () => void
   onSignOut?: () => void
 }) {
   const [name, setName] = useState('')
@@ -44,6 +52,18 @@ export default function Drawer({
           </button>
         </div>
 
+        <div className="mb-4 flex items-center gap-3 rounded-[14px] bg-[#F8F6F1] p-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-muted">
+            <Icon name={profileName ? 'user' : 'lock'} size={17} />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-bold">
+              {profileName ?? 'โหมดผู้เยี่ยมชม'}
+            </div>
+            <div className="text-[12px] text-muted">{roleLabel ?? 'ดูนัดหมายอย่างเดียว'}</div>
+          </div>
+        </div>
+
         <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-muted">
           <Icon name="users" size={14} />
           ทนายในสำนักงาน ({staff.length})
@@ -62,7 +82,7 @@ export default function Drawer({
                   >
                     <Icon name="lock" size={14} />
                   </span>
-                ) : (
+                ) : canEdit ? (
                   <button
                     onClick={() => {
                       if (window.confirm(`ลบ ${s} ออกจากรายชื่อทนาย?`)) onRemoveStaff(s)
@@ -72,30 +92,32 @@ export default function Drawer({
                   >
                     <Icon name="x" size={16} />
                   </button>
-                )}
+                ) : null}
               </div>
             )
           })}
         </div>
-        <div className="mt-2.5 flex gap-2">
-          <input
-            className="ios-input"
-            placeholder="ชื่อทนายใหม่…"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            className="ios-btn shrink-0 bg-ink px-4 font-bold text-white"
-            onClick={() => {
-              if (!name.trim()) return
-              onAddStaff(name.trim())
-              setName('')
-            }}
-          >
-            <Icon name="plus" size={17} />
-            เพิ่ม
-          </button>
-        </div>
+        {canEdit && (
+          <div className="mt-2.5 flex gap-2">
+            <input
+              className="ios-input"
+              placeholder="ชื่อทนายใหม่…"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button
+              className="ios-btn shrink-0 bg-ink px-4 font-bold text-white"
+              onClick={() => {
+                if (!name.trim()) return
+                onAddStaff(name.trim())
+                setName('')
+              }}
+            >
+              <Icon name="plus" size={17} />
+              เพิ่ม
+            </button>
+          </div>
+        )}
 
         <div className="mb-1.5 mt-6 text-[12px] font-bold text-muted">ส่งออก</div>
         <button
@@ -120,6 +142,18 @@ export default function Drawer({
           </span>
         </div>
 
+        {onLogin && (
+          <button
+            onClick={() => {
+              onClose()
+              onLogin()
+            }}
+            className="ios-btn mt-6 w-full bg-ink font-bold text-white"
+          >
+            <Icon name="lock" size={17} />
+            เข้าสู่ระบบเพื่อแก้ไขข้อมูล
+          </button>
+        )}
         {onSignOut && (
           <button
             onClick={() => {

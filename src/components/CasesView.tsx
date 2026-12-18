@@ -36,6 +36,8 @@ interface Props {
   onAddAppointmentForCase?: (c: LegalCase) => void
   onOpenAppointment?: (a: Appointment) => void
   openNewSignal?: number
+  canEdit?: boolean
+  onRequireLogin?: () => void
 }
 
 const STATUS_STYLE: Record<CaseStatus, string> = {
@@ -58,6 +60,8 @@ export default function CasesView({
   onAddAppointmentForCase,
   onOpenAppointment,
   openNewSignal = 0,
+  canEdit = true,
+  onRequireLogin,
 }: Props) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | CaseStatus>('all')
@@ -69,10 +73,14 @@ export default function CasesView({
   useEffect(() => {
     if (openNewSignal !== lastSignal.current) {
       lastSignal.current = openNewSignal
+      if (!canEdit) {
+        onRequireLogin?.()
+        return
+      }
       setEditing(null)
       setFormOpen(true)
     }
-  }, [openNewSignal])
+  }, [openNewSignal, canEdit, onRequireLogin])
 
   const selected = useMemo(() => cases.find((c) => c.id === selectedId) ?? null, [cases, selectedId])
 
@@ -100,6 +108,10 @@ export default function CasesView({
   }, [cases, query, statusFilter])
 
   const openNew = () => {
+    if (!canEdit) {
+      onRequireLogin?.()
+      return
+    }
     setEditing(null)
     setFormOpen(true)
   }
@@ -110,10 +122,17 @@ export default function CasesView({
         <div>
           <div className="text-[14px] font-semibold text-muted">ฐานข้อมูลคดี · {cases.length} คดี</div>
         </div>
-        <button onClick={openNew} className="chip-btn border-iosBlue bg-iosBlue text-white active:bg-iosBlue/90">
-          <Icon name="plus" size={16} />
-          เพิ่มคดี
-        </button>
+        {canEdit ? (
+          <button onClick={openNew} className="chip-btn border-iosBlue bg-iosBlue text-white active:bg-iosBlue/90">
+            <Icon name="plus" size={16} />
+            เพิ่มคดี
+          </button>
+        ) : (
+          <span className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-[12px] font-semibold text-muted">
+            <Icon name="lock" size={13} />
+            ดูอย่างเดียว
+          </span>
+        )}
       </div>
 
       {error && (
@@ -260,11 +279,21 @@ export default function CasesView({
           onClose={() => setSelectedId(null)}
           onAddNote={onAddNote}
           authorName={authorName}
+          canEdit={canEdit}
+          onRequireLogin={onRequireLogin}
           onEdit={() => {
+            if (!canEdit) {
+              onRequireLogin?.()
+              return
+            }
             setEditing(selected)
             setFormOpen(true)
           }}
           onDelete={async () => {
+            if (!canEdit) {
+              onRequireLogin?.()
+              return
+            }
             const linked = linkedAppointments(selected, appointments)
             if (linked.length > 0) {
               alert('ไม่สามารถลบคดีที่มีนัดหมายเชื่อมโยงอยู่ได้ — ลบหรือแก้เลขนัดที่เชื่อมก่อน')
@@ -275,7 +304,7 @@ export default function CasesView({
             setSelectedId(null)
           }}
           onAddAppointment={
-            onAddAppointmentForCase
+            onAddAppointmentForCase && canEdit
               ? () => {
                   setSelectedId(null)
                   onAddAppointmentForCase(selected)
@@ -289,7 +318,7 @@ export default function CasesView({
         />
       )}
 
-      {formOpen && (
+      {formOpen && canEdit && (
         <CaseFormSheet
           key={editing?.id ?? 'new'}
           initial={editing}
@@ -322,6 +351,8 @@ function CaseDetailSheet({
   onAddNote,
   onAddAppointment,
   onOpenAppointment,
+  canEdit,
+  onRequireLogin,
 }: {
   item: LegalCase
   appointments: Appointment[]
@@ -332,6 +363,8 @@ function CaseDetailSheet({
   onAddNote: (caseId: string, content: string, authorName: string) => Promise<void>
   onAddAppointment?: () => void
   onOpenAppointment: (a: Appointment) => void
+  canEdit: boolean
+  onRequireLogin?: () => void
 }) {
   const panelRef = useModal<HTMLDivElement>(true, onClose)
   const [note, setNote] = useState('')
@@ -464,22 +497,32 @@ function CaseDetailSheet({
               <Icon name="messageSquare" size={14} />
               บันทึกความคืบหน้า ({item.case_notes?.length ?? 0})
             </div>
-            <form onSubmit={submitNote} className="flex flex-col gap-2">
-              <textarea
-                className="ios-input min-h-[76px]"
-                placeholder="พิมพ์บันทึกความคืบหน้าของคดี…"
-                rows={2}
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
+            {canEdit ? (
+              <form onSubmit={submitNote} className="flex flex-col gap-2">
+                <textarea
+                  className="ios-input min-h-[76px]"
+                  placeholder="พิมพ์บันทึกความคืบหน้าของคดี…"
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  disabled={!note.trim() || savingNote}
+                  className="ios-btn self-end bg-iosBlue px-4 text-[14px] font-bold text-white"
+                >
+                  {savingNote ? 'กำลังบันทึก…' : 'เพิ่มบันทึก'}
+                </button>
+              </form>
+            ) : (
               <button
-                type="submit"
-                disabled={!note.trim() || savingNote}
-                className="ios-btn self-end bg-iosBlue px-4 text-[14px] font-bold text-white"
+                onClick={() => onRequireLogin?.()}
+                className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-[14px] border border-line bg-[#F8F6F1] text-[13px] font-semibold text-muted"
               >
-                {savingNote ? 'กำลังบันทึก…' : 'เพิ่มบันทึก'}
+                <Icon name="lock" size={14} />
+                เข้าสู่ระบบเพื่อเพิ่มบันทึก
               </button>
-            </form>
+            )}
             <div className="mt-2 flex flex-col gap-2">
               {(item.case_notes ?? []).map((n) => (
                 <div key={n.id} className="rounded-[14px] bg-[#F8F6F1] p-3">
@@ -503,22 +546,29 @@ function CaseDetailSheet({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-          {onAddAppointment && (
-            <button onClick={onAddAppointment} className="ios-btn col-span-2 bg-ink font-bold text-white">
-              <Icon name="plus" size={17} />
-              เพิ่มนัดหมายในคดีนี้
+        {canEdit ? (
+          <div className="grid grid-cols-2 gap-2 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+            {onAddAppointment && (
+              <button onClick={onAddAppointment} className="ios-btn col-span-2 bg-ink font-bold text-white">
+                <Icon name="plus" size={17} />
+                เพิ่มนัดหมายในคดีนี้
+              </button>
+            )}
+            <button onClick={onEdit} className="ios-btn bg-iosBg font-bold text-iosBlue">
+              <Icon name="edit" size={17} />
+              แก้ไขคดี
             </button>
-          )}
-          <button onClick={onEdit} className="ios-btn bg-iosBg font-bold text-iosBlue">
-            <Icon name="edit" size={17} />
-            แก้ไขคดี
-          </button>
-          <button onClick={() => void onDelete()} className="ios-btn bg-red-50 font-bold text-iosRed">
-            <Icon name="trash" size={17} />
-            ลบคดี
-          </button>
-        </div>
+            <button onClick={() => void onDelete()} className="ios-btn bg-red-50 font-bold text-iosRed">
+              <Icon name="trash" size={17} />
+              ลบคดี
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center justify-center gap-1.5 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 text-[13px] text-muted">
+            <Icon name="lock" size={14} />
+            โหมดดูอย่างเดียว — แก้ไขคดีไม่ได้
+          </div>
+        )}
       </div>
     </div>
   )

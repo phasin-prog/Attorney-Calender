@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import CalendarStrip from './components/CalendarStrip'
 import Timeline from './components/Timeline'
 import DeleteConfirm from './components/DeleteConfirm'
@@ -9,9 +8,10 @@ import LoginScreen from './components/LoginScreen'
 import Icon, { type IconName } from './components/Icon'
 import { useUpcoming, useNotifyPermission } from './hooks/useUpcoming'
 import { subscribeRealtime, todayStr, useAppointments } from './store/useAppointments'
-import { useCases } from './store/useCases'
+import { subscribeCasesRealtime, useCases } from './store/useCases'
+import { ROLE_LABEL, permissions, useAuth } from './store/useAuth'
 import { useStaff } from './store/staff'
-import { hasCloud, supabase } from './lib/supabase'
+import { hasCloud } from './lib/supabase'
 import { searchRemote } from './lib/search'
 import { caseClientName, formatCaseNumber } from './lib/cases'
 import { thaiDateLabel, thaiFullDate } from './lib/thai'
@@ -33,28 +33,14 @@ interface AppointmentPrefill {
   case_no: string
 }
 
-const authRequired = import.meta.env.VITE_REQUIRE_AUTH === 'true' && supabase !== null
-
-/** ครอบแอปด้วยด่านล็อกอิน (เปิดใช้เฉพาะเมื่อตั้ง VITE_REQUIRE_AUTH=true) */
+/** รองรับทั้งโหมดผู้เยี่ยมชม (ดูนัดอย่างเดียว) และผู้ที่เข้าสู่ระบบแล้ว */
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null)
-  const [ready, setReady] = useState(!authRequired)
+  const initAuth = useAuth((s) => s.init)
   const sharedCode = location.hash.match(/^#\/v\/(.+)$/)?.[1] ?? null
 
   useEffect(() => {
-    if (!authRequired || !supabase) return
-    let alive = true
-    void supabase.auth.getSession().then(({ data }) => {
-      if (!alive) return
-      setSession(data.session)
-      setReady(true)
-    })
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
-    return () => {
-      alive = false
-      sub.subscription.unsubscribe()
-    }
-  }, [])
+    initAuth()
+  }, [initAuth])
 
   // ลิงก์แชร์อ่านอย่างเดียวไม่ต้องล็อกอิน (ข้อมูลอยู่ในตัวลิงก์ ไม่ได้ query ฐานข้อมูล)
   if (sharedCode) {
@@ -64,12 +50,16 @@ export default function App() {
       </Suspense>
     )
   }
-  if (!ready) return <div className="min-h-dvh bg-iosBg" />
-  if (authRequired && !session) return <LoginScreen />
-  return <AppMain authRequired={authRequired} />
+  return <AppMain />
 }
 
-function AppMain({ authRequired }: { authRequired: boolean }) {
+function AppMain() {
+  const session = useAuth((s) => s.session)
+  const profile = useAuth((s) => s.profile)
+  const authReady = useAuth((s) => s.ready)
+  const signOut = useAuth((s) => s.signOut)
+  const { signedIn, role, canEdit } = permissions({ session, profile })
+  const [loginOpen, setLoginOpen] = useState(false)
   const {
     items,
     loaded,
@@ -136,12 +126,21 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
     else showToast('อุปกรณ์นี้ยังไม่รองรับ — บน iPhone ให้เพิ่มลงหน้าจอโฮมก่อน')
   }
 
+  const requireEdit = () => {
+    if (canEdit) return true
+    if (!signedIn) setLoginOpen(true)
+    else showToast('บัญชีนี้เป็นโหมดดูอย่างเดียว')
+    return false
+  }
+
   const openNewAppointment = () => {
+    if (!requireEdit()) return
     setPrefill(null)
     setSheet(true)
   }
 
   const openAppointmentForCase = (c: LegalCase) => {
+    if (!requireEdit()) return
     setPrefill({
       client_name: caseClientName(c),
       court: c.court,
@@ -149,6 +148,19 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
     })
     setSheet(true)
   }
+
+  // เปลี่ยนสถานะล็อกอิน → ปิดหน้าล็อกอิน + ดึงข้อมูลล่าสุดตามสิทธิ์
+  useEffect(() => {
+    if (!authReady) return
+    if (session) setLoginOpen(false)
+    void fetchAll()
+    void fetchCases()
+  }, [authReady, session?.user.id, fetchAll, fetchCases])
+
+  // ผู้เยี่ยมชมเห็นเฉพาะตารางนัดหมาย (ไม่เห็นแดชบอร์ด/คดี)
+  useEffect(() => {
+    if (authReady && !signedIn && (tab === 'dashboard' || tab === 'cases')) setTab('today')
+  }, [authReady, signedIn, tab])
 
   // ดึงครั้งแรก + ดึงใหม่เมื่อกลับเข้าแอป/เน็ตกลับมา (เว้นอย่างน้อย 30 วิ)
   useEffect(() => {
@@ -172,22 +184,27 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
     }
   }, [fetchAll, fetchCases])
 
-  // รับการเปลี่ยนแปลงจากเครื่องอื่นแบบ Realtime เฉพาะตอนเปิดแอปอยู่ (ประหยัดแบต)
+  // รับการเปลี่ยนแปลงจากเครื่องอื่นแบบ Realtime (ทั้งนัดหมายและคดี) เฉพาะตอนเปิดแอปอยู่
   useEffect(() => {
-    let stop: (() => void) | null = null
+    let stopAppts: (() => void) | null = null
+    let stopCases: (() => void) | null = null
     const sync = () => {
       if (document.visibilityState === 'visible') {
-        if (!stop) stop = subscribeRealtime()
+        if (!stopAppts) stopAppts = subscribeRealtime()
+        if (!stopCases) stopCases = subscribeCasesRealtime()
       } else {
-        stop?.()
-        stop = null
+        stopAppts?.()
+        stopCases?.()
+        stopAppts = null
+        stopCases = null
       }
     }
     sync()
     document.addEventListener('visibilitychange', sync)
     return () => {
       document.removeEventListener('visibilitychange', sync)
-      stop?.()
+      stopAppts?.()
+      stopCases?.()
     }
   }, [])
 
@@ -354,27 +371,45 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
           <h1 className="min-w-0 flex-1 truncate text-[22px] font-extrabold leading-tight tracking-[-0.01em]">
             นัดหมายทนาย
           </h1>
-          {!granted ? (
+          {authReady && !signedIn ? (
             <button
-              onClick={() => void askNotify()}
-              className="icon-btn relative border-iosBlue/30 text-iosBlue"
-              aria-label="เปิดการแจ้งเตือน"
-              title="เปิดการแจ้งเตือน"
+              onClick={() => setLoginOpen(true)}
+              className="min-h-[40px] shrink-0 rounded-full bg-ink px-3.5 text-[13px] font-bold text-white"
             >
-              <Icon name="bell" size={19} />
-              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-iosOrange" />
+              เข้าสู่ระบบ
             </button>
-          ) : (
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center text-muted" aria-hidden="true">
-              <Icon name="bell" size={19} />
-            </div>
-          )}
+          ) : authReady && signedIn ? (
+            !granted ? (
+              <button
+                onClick={() => void askNotify()}
+                className="icon-btn relative border-iosBlue/30 text-iosBlue"
+                aria-label="เปิดการแจ้งเตือน"
+                title="เปิดการแจ้งเตือน"
+              >
+                <Icon name="bell" size={19} />
+                <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-iosOrange" />
+              </button>
+            ) : (
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center text-muted" aria-hidden="true">
+                <Icon name="bell" size={19} />
+              </div>
+            )
+          ) : null}
         </div>
         <div className="mt-1.5 flex min-h-[22px] flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-[12px] text-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <span className={`h-1.5 w-1.5 rounded-full ${hasCloud() ? 'bg-emerald-600' : 'bg-gray-400'}`} />
-            {hasCloud() ? 'ซิงก์สำนักงาน' : 'ออฟไลน์ในเครื่อง'} · {items.length} นัด
-          </span>
+          {!signedIn ? (
+            <span className="inline-flex items-center gap-1.5">
+              <Icon name="lock" size={12} />
+              โหมดดูอย่างเดียว · {items.length} นัด
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5">
+              <span className={`h-1.5 w-1.5 rounded-full ${hasCloud() ? 'bg-emerald-600' : 'bg-gray-400'}`} />
+              {hasCloud() ? 'ซิงก์สำนักงาน' : 'ออฟไลน์ในเครื่อง'} · {items.length} นัด
+              {profile?.full_name ? ` · ${profile.full_name}` : ''}
+              {role === 'viewer' ? ' · ดูอย่างเดียว' : ''}
+            </span>
+          )}
           {!loaded && items.length > 0 && <span>· กำลังอัปเดต…</span>}
           {loaded && syncing && (
             <span className="inline-flex items-center gap-1">
@@ -436,6 +471,7 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
               onGoCases={() => setTab('cases')}
               onAddAppointment={openNewAppointment}
               onAddCase={() => {
+                if (!requireEdit()) return
                 setTab('cases')
                 setCaseCreateTick((t) => t + 1)
               }}
@@ -458,6 +494,8 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
               onAddAppointmentForCase={openAppointmentForCase}
               onOpenAppointment={setDetail}
               openNewSignal={caseCreateTick}
+              canEdit={canEdit}
+              onRequireLogin={requireEdit}
             />
           </Suspense>
         ) : !loaded && items.length === 0 ? (
@@ -584,7 +622,10 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
             label="ภาพรวม"
             icon="layoutDashboard"
             active={tab === 'dashboard'}
-            onClick={() => setTab('dashboard')}
+            onClick={() => {
+              if (!signedIn) setLoginOpen(true)
+              else setTab('dashboard')
+            }}
           />
           <NavButton
             label="นัดหมาย"
@@ -606,7 +647,10 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
             label="คดี"
             icon="folder"
             active={tab === 'cases'}
-            onClick={() => setTab('cases')}
+            onClick={() => {
+              if (!signedIn) setLoginOpen(true)
+              else setTab('cases')
+            }}
           />
           <NavButton
             label="ค้นหา"
@@ -627,10 +671,15 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
             onRemoveStaff={removeStaff}
             items={items}
             pinnedStaff={ownersInUse}
+            canEdit={canEdit}
+            profileName={profile?.full_name ?? session?.user.email ?? undefined}
+            roleLabel={signedIn ? ROLE_LABEL[role] : undefined}
+            onLogin={!signedIn ? () => { setDrawer(false); setLoginOpen(true) } : undefined}
             onSignOut={
-              authRequired
+              signedIn
                 ? () => {
-                    void supabase?.auth.signOut()
+                    void signOut()
+                    setTab('today')
                   }
                 : undefined
             }
@@ -652,6 +701,8 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
               setDetail(null)
               setDeleting(a)
             }}
+            canEdit={canEdit}
+            onRequireLogin={requireEdit}
           />
         </Suspense>
       )}
@@ -682,7 +733,9 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
         </div>
       )}
 
-      {(sheet || editing !== null) && (
+      {loginOpen && <LoginScreen onClose={() => setLoginOpen(false)} />}
+
+      {(sheet || editing !== null) && canEdit && (
         <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/20" />}>
           <AppointmentSheet
             open={sheet || editing !== null}

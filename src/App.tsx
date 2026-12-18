@@ -9,19 +9,29 @@ import LoginScreen from './components/LoginScreen'
 import Icon, { type IconName } from './components/Icon'
 import { useUpcoming, useNotifyPermission } from './hooks/useUpcoming'
 import { subscribeRealtime, todayStr, useAppointments } from './store/useAppointments'
+import { useCases } from './store/useCases'
 import { useStaff } from './store/staff'
 import { hasCloud, supabase } from './lib/supabase'
 import { searchRemote } from './lib/search'
+import { caseClientName, formatCaseNumber } from './lib/cases'
 import { thaiDateLabel, thaiFullDate } from './lib/thai'
-import type { Appointment } from './types'
+import type { Appointment, LegalCase } from './types'
 
 // แยก chunk ของฟอร์ม/รายละเอียด/เมนู (มีข้อมูลศาล ~115KB) ออกจาก JS ก้อนแรก
 const AppointmentSheet = lazy(() => import('./components/AppointmentSheet'))
 const DetailModal = lazy(() => import('./components/DetailModal'))
 const Drawer = lazy(() => import('./components/Drawer'))
 const SharedView = lazy(() => import('./components/SharedView'))
+const CasesView = lazy(() => import('./components/CasesView'))
+const DashboardView = lazy(() => import('./components/DashboardView'))
 
-type Tab = 'today' | 'cards' | 'search'
+type Tab = 'dashboard' | 'today' | 'cards' | 'cases' | 'search'
+
+interface AppointmentPrefill {
+  client_name: string
+  court: string
+  case_no: string
+}
 
 const authRequired = import.meta.env.VITE_REQUIRE_AUTH === 'true' && supabase !== null
 
@@ -74,6 +84,16 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
     retrySync,
     cacheItems,
   } = useAppointments()
+  const {
+    cases,
+    loaded: casesLoaded,
+    error: casesError,
+    fetchCases,
+    addCase,
+    updateCase,
+    removeCase,
+    addNote,
+  } = useCases()
   const { staff, addStaff, removeStaff } = useStaff()
   const [selected, setSelected] = useState(todayStr())
   const [month, setMonth] = useState(() => {
@@ -87,6 +107,8 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
   const [editing, setEditing] = useState<Appointment | null>(null)
   const [deleting, setDeleting] = useState<Appointment | null>(null)
   const [toast, setToast] = useState('')
+  const [prefill, setPrefill] = useState<AppointmentPrefill | null>(null)
+  const [caseCreateTick, setCaseCreateTick] = useState(0)
   const [shared] = useState<string | null>(() => {
     const m = location.hash.match(/^#\/v\/(.+)$/)
     return m ? m[1] : null
@@ -114,15 +136,31 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
     else showToast('อุปกรณ์นี้ยังไม่รองรับ — บน iPhone ให้เพิ่มลงหน้าจอโฮมก่อน')
   }
 
+  const openNewAppointment = () => {
+    setPrefill(null)
+    setSheet(true)
+  }
+
+  const openAppointmentForCase = (c: LegalCase) => {
+    setPrefill({
+      client_name: caseClientName(c),
+      court: c.court,
+      case_no: formatCaseNumber(c),
+    })
+    setSheet(true)
+  }
+
   // ดึงครั้งแรก + ดึงใหม่เมื่อกลับเข้าแอป/เน็ตกลับมา (เว้นอย่างน้อย 30 วิ)
   useEffect(() => {
     lastFetchRef.current = Date.now()
     void fetchAll()
+    void fetchCases()
     const onWake = () => {
       if (document.visibilityState !== 'visible') return
       if (Date.now() - lastFetchRef.current < 30000) return
       lastFetchRef.current = Date.now()
       void fetchAll()
+      void fetchCases()
     }
     document.addEventListener('visibilitychange', onWake)
     window.addEventListener('focus', onWake)
@@ -132,7 +170,7 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
       window.removeEventListener('focus', onWake)
       window.removeEventListener('online', onWake)
     }
-  }, [fetchAll])
+  }, [fetchAll, fetchCases])
 
   // รับการเปลี่ยนแปลงจากเครื่องอื่นแบบ Realtime เฉพาะตอนเปิดแอปอยู่ (ประหยัดแบต)
   useEffect(() => {
@@ -159,6 +197,8 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
       void import('./components/AppointmentSheet')
       void import('./components/DetailModal')
       void import('./components/Drawer')
+      void import('./components/DashboardView')
+      void import('./components/CasesView')
     }, 2000)
     return () => window.clearTimeout(t)
   }, [])
@@ -168,7 +208,7 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
     const h = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      if (e.key === 'n' || e.key === 'N') setSheet(true)
+      if (e.key === 'n' || e.key === 'N') openNewAppointment()
       if (e.key === '/') {
         e.preventDefault()
         setTab('search')
@@ -353,9 +393,74 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
       </header>
 
       <main className="flex flex-col gap-3 px-3.5">
+        {(tab === 'today' || tab === 'cards') && (
+          <div
+            className="grid grid-cols-2 gap-1 rounded-[14px] border border-line bg-white p-1"
+            role="tablist"
+            aria-label="มุมมองนัดหมาย"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'today'}
+              onClick={() => setTab('today')}
+              className={`min-h-[40px] rounded-[11px] text-[13px] font-semibold transition-colors ${
+                tab === 'today' ? 'bg-ink text-white' : 'text-muted'
+              }`}
+            >
+              วันนี้
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'cards'}
+              onClick={() => setTab('cards')}
+              className={`min-h-[40px] rounded-[11px] text-[13px] font-semibold transition-colors ${
+                tab === 'cards' ? 'bg-ink text-white' : 'text-muted'
+              }`}
+            >
+              ปฏิทินเดือน
+            </button>
+          </div>
+        )}
         {tab === 'today' && <UpcomingBanner up={up} onOpen={setDetail} />}
 
-        {!loaded && items.length === 0 ? (
+        {tab === 'dashboard' ? (
+          <Suspense fallback={<div className="ios-card h-40 animate-pulse" />}>
+            <DashboardView
+              items={items}
+              cases={cases}
+              casesLoaded={casesLoaded}
+              onGoToday={() => setTab('today')}
+              onGoCalendar={() => setTab('cards')}
+              onGoCases={() => setTab('cases')}
+              onAddAppointment={openNewAppointment}
+              onAddCase={() => {
+                setTab('cases')
+                setCaseCreateTick((t) => t + 1)
+              }}
+              onOpenAppointment={setDetail}
+            />
+          </Suspense>
+        ) : tab === 'cases' ? (
+          <Suspense fallback={<div className="ios-card h-40 animate-pulse" />}>
+            <CasesView
+              cases={cases}
+              loaded={casesLoaded}
+              error={casesError}
+              appointments={items}
+              staff={allStaff}
+              authorName={allStaff[0] ?? 'สำนักงาน'}
+              onAddCase={addCase}
+              onUpdateCase={updateCase}
+              onRemoveCase={removeCase}
+              onAddNote={addNote}
+              onAddAppointmentForCase={openAppointmentForCase}
+              onOpenAppointment={setDetail}
+              openNewSignal={caseCreateTick}
+            />
+          </Suspense>
+        ) : !loaded && items.length === 0 ? (
           <div className="flex flex-col gap-3" aria-busy="true" aria-label="กำลังโหลดนัดหมาย">
             <div className="ios-card h-16 animate-pulse" />
             <div className="ios-card h-24 animate-pulse" />
@@ -474,30 +579,21 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
       </main>
 
       <nav className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-        <div className="grid grid-cols-4">
-          {(
-            [
-              ['today', 'วันนี้', 'calendarDays'],
-              ['cards', 'ปฏิทิน', 'calendar'],
-            ] as [Tab, string, IconName][]
-          ).map(([t, label, icon]) => {
-            const active = tab === t
-            return (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                  active ? 'text-iosBlue' : 'text-muted'
-                }`}
-              >
-                <Icon name={icon} size={22} strokeWidth={active ? 2.1 : 1.8} />
-                {label}
-              </button>
-            )
-          })}
+        <div className="grid grid-cols-5">
+          <NavButton
+            label="ภาพรวม"
+            icon="layoutDashboard"
+            active={tab === 'dashboard'}
+            onClick={() => setTab('dashboard')}
+          />
+          <NavButton
+            label="นัดหมาย"
+            icon="calendarDays"
+            active={tab === 'today' || tab === 'cards'}
+            onClick={() => setTab(tab === 'cards' ? 'cards' : 'today')}
+          />
           <button
-            onClick={() => setSheet(true)}
+            onClick={openNewAppointment}
             aria-label="เพิ่มนัดใหม่"
             className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-iosBlue"
           >
@@ -506,24 +602,18 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
             </span>
             เพิ่มนัด
           </button>
-          {(
-            [['search', 'ค้นหา', 'search']] as [Tab, string, IconName][]
-          ).map(([t, label, icon]) => {
-            const active = tab === t
-            return (
-              <button
-                key={t}
-                onClick={() => setTab(t)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
-                  active ? 'text-iosBlue' : 'text-muted'
-                }`}
-              >
-                <Icon name={icon} size={22} strokeWidth={active ? 2.1 : 1.8} />
-                {label}
-              </button>
-            )
-          })}
+          <NavButton
+            label="คดี"
+            icon="folder"
+            active={tab === 'cases'}
+            onClick={() => setTab('cases')}
+          />
+          <NavButton
+            label="ค้นหา"
+            icon="search"
+            active={tab === 'search'}
+            onClick={() => setTab('search')}
+          />
         </div>
       </nav>
 
@@ -602,9 +692,12 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
             onAddStaff={addStaff}
             courtsInUse={courtsInUse}
             allItems={items}
+            cases={cases}
+            prefill={prefill}
             onClose={() => {
               setSheet(false)
               setEditing(null)
+              setPrefill(null)
             }}
             onSave={async (d) => {
               if (editing) {
@@ -619,6 +712,32 @@ function AppMain({ authRequired }: { authRequired: boolean }) {
         </Suspense>
       )}
     </div>
+  )
+}
+
+function NavButton({
+  label,
+  icon,
+  active,
+  onClick,
+}: {
+  label: string
+  icon: IconName
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-current={active ? 'page' : undefined}
+      className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+        active ? 'text-iosBlue' : 'text-muted'
+      }`}
+    >
+      <Icon name={icon} size={22} strokeWidth={active ? 2.1 : 1.8} />
+      {label}
+    </button>
   )
 }
 

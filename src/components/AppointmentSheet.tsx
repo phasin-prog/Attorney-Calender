@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { COURTS } from '../data/courts'
-import type { Appointment, NewAppointment, Side } from '../types'
+import type { Appointment, LegalCase, NewAppointment, Side } from '../types'
 import { thaiTimeLabel, thaiTimeWords } from '../lib/thai'
+import { caseClientName, formatCaseNumber } from '../lib/cases'
 import { useModal } from '../hooks/useModal'
 import ThaiDateField from './ThaiDateField'
 import Icon from './Icon'
@@ -14,6 +15,8 @@ interface Props {
   onAddStaff: (name: string) => void
   courtsInUse: string[]
   allItems: Appointment[]
+  cases?: LegalCase[]
+  prefill?: { client_name: string; court: string; case_no: string } | null
   onClose: () => void
   onSave: (d: NewAppointment) => Promise<void>
 }
@@ -46,6 +49,8 @@ export default function AppointmentSheet({
   onAddStaff,
   courtsInUse,
   allItems,
+  cases = [],
+  prefill = null,
   onClose,
   onSave,
 }: Props) {
@@ -104,12 +109,20 @@ export default function AppointmentSheet({
       setDay(date)
       const remembered = loadLastOwner()
       setOwner(remembered && staff.includes(remembered) ? remembered : '')
-      setClient('')
       setSide('')
-      setCourt('')
-      setRoom('')
-      setCaseNo('')
-      setNote('')
+      if (prefill) {
+        setClient(prefill.client_name)
+        setCourt(prefill.court)
+        setCaseNo(prefill.case_no)
+        setRoom('')
+        setNote('')
+      } else {
+        setClient('')
+        setCourt('')
+        setRoom('')
+        setCaseNo('')
+        setNote('')
+      }
     }
     setNewLawyer('')
     setCourtOpen(false)
@@ -216,6 +229,31 @@ export default function AppointmentSheet({
                 autoFocus
               />
             </div>
+
+            {cases.length > 0 && (
+              <div>
+                <FieldLabel htmlFor="appt-link-case">เชื่อมกับคดี (ไม่บังคับ)</FieldLabel>
+                <select
+                  id="appt-link-case"
+                  className="ios-input"
+                  value=""
+                  onChange={(e) => {
+                    const c = cases.find((x) => x.id === e.target.value)
+                    if (!c) return
+                    setClient(caseClientName(c))
+                    setCourt(c.court)
+                    setCaseNo(formatCaseNumber(c))
+                  }}
+                >
+                  <option value="">— เลือกคดีเพื่อเติมข้อมูลอัตโนมัติ —</option>
+                  {cases.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {formatCaseNumber(c)} · {caseClientName(c)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div>
               <FieldLabel>ฝ่ายของเรา</FieldLabel>

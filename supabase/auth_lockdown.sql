@@ -20,3 +20,16 @@ grant select, insert, update, delete on table appointments to authenticated;
 
 revoke execute on function search_appointments(text, int) from anon;
 grant execute on function search_appointments(text, int) to authenticated;
+
+-- ตารางคดี (ถ้าสร้างไว้จาก supabase/cases_schema.sql แล้ว)
+do $$
+begin
+  if to_regclass('public.legal_cases') is not null then
+    execute 'drop policy if exists "cases all" on legal_cases';
+    execute 'drop policy if exists "cases auth" on legal_cases';
+    execute 'create policy "cases auth" on legal_cases for all to authenticated using (true) with check (true)';
+    execute 'revoke all on table legal_cases from anon';
+    execute 'grant select, insert, update, delete on table legal_cases to authenticated';
+  end if;
+end
+$$;

@@ -36,6 +36,10 @@ export type IconName =
   | 'info'
   | 'navigation'
   | 'externalLink'
+  | 'layoutDashboard'
+  | 'briefcase'
+  | 'landmark'
+  | 'messageSquare'
 
 /** ชุดไอคอนเส้นน้ำหนักเดียวกัน stroke 1.8 ระยะ 24px — ใช้แทนอีโมจิทั้งแอป */
 const PATHS: Record<IconName, ReactNode> = {
@@ -245,6 +249,33 @@ const PATHS: Record<IconName, ReactNode> = {
       <path d="M15 3h6v6" />
       <path d="M10 14L21 3" />
     </>
+  ),
+  layoutDashboard: (
+    <>
+      <rect x="3" y="3" width="7" height="9" rx="1.5" />
+      <rect x="14" y="3" width="7" height="5" rx="1.5" />
+      <rect x="14" y="12" width="7" height="9" rx="1.5" />
+      <rect x="3" y="16" width="7" height="5" rx="1.5" />
+    </>
+  ),
+  briefcase: (
+    <>
+      <rect x="2" y="7" width="20" height="14" rx="2" />
+      <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16" />
+    </>
+  ),
+  landmark: (
+    <>
+      <path d="M3 22h18" />
+      <path d="M6 18v-7" />
+      <path d="M10 18v-7" />
+      <path d="M14 18v-7" />
+      <path d="M18 18v-7" />
+      <path d="M12 2l9 5H3z" />
+    </>
+  ),
+  messageSquare: (
+    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
   ),
 }
 

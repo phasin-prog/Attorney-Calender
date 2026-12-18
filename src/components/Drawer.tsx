@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { COURTS } from '../data/courts'
 import { downloadAllICS } from '../lib/share'
 import type { Appointment } from '../types'
+import { useModal } from '../hooks/useModal'
+import Icon from './Icon'
 
-/** เมนู Hamburger: จัดการทนาย + ส่งออก + ข้อมูล */
+/** เมนูด้านข้าง: จัดการทนาย + ส่งออก + ข้อมูล */
 export default function Drawer({
   open,
   onClose,
@@ -11,6 +13,8 @@ export default function Drawer({
   onAddStaff,
   onRemoveStaff,
   items,
+  pinnedStaff = [],
+  onSignOut,
 }: {
   open: boolean
   onClose: () => void
@@ -18,28 +22,62 @@ export default function Drawer({
   onAddStaff: (name: string) => void
   onRemoveStaff: (name: string) => void
   items: Appointment[]
+  pinnedStaff?: string[]
+  onSignOut?: () => void
 }) {
   const [name, setName] = useState('')
+  const panelRef = useModal<HTMLDivElement>(open, onClose)
   if (!open) return null
 
   return (
-    <div className="fixed inset-0 z-40" role="dialog" aria-modal="true">
-      <div className="absolute inset-0 bg-black/30" onClick={onClose} />
-      <div className="absolute inset-y-0 left-0 w-[85%] max-w-xs overflow-y-auto bg-white p-4 pt-[max(1rem,env(safe-area-inset-top))] shadow-xl">
-        <div className="mb-3 text-[20px] font-extrabold">☰ เมนูสำนักงาน</div>
-
-        <div className="mb-1 text-[13px] font-semibold text-gray-500">👥 ทนายในสำนักงาน ({staff.length})</div>
-        <div className="flex flex-col gap-1.5">
-          {staff.map((s) => (
-            <div key={s} className="flex items-center justify-between rounded-xl bg-iosBg px-3 py-2.5">
-              <span className="text-[16px] font-semibold">{s}</span>
-              <button onClick={() => onRemoveStaff(s)} className="px-2 text-gray-600" aria-label={`ลบ ${s}`}>
-                ✕
-              </button>
-            </div>
-          ))}
+    <div className="fixed inset-0 z-40" role="dialog" aria-modal="true" aria-label="เมนูสำนักงาน">
+      <div className="absolute inset-0 bg-black/35" onClick={onClose} />
+      <div className="relative mx-auto flex h-full max-w-md">
+      <div
+        ref={panelRef}
+        className="relative h-full w-[85%] max-w-xs overflow-y-auto bg-white p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] shadow-xl"
+      >
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="text-[20px] font-extrabold tracking-[-0.01em]">เมนูสำนักงาน</div>
+          <button onClick={onClose} className="icon-btn" aria-label="ปิดเมนู" autoFocus>
+            <Icon name="x" size={18} />
+          </button>
         </div>
-        <div className="mt-2 flex gap-2">
+
+        <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-muted">
+          <Icon name="users" size={14} />
+          ทนายในสำนักงาน ({staff.length})
+        </div>
+        <div className="flex flex-col gap-1.5">
+          {staff.map((s) => {
+            const pinned = pinnedStaff.includes(s)
+            return (
+              <div key={s} className="flex min-h-[48px] items-center justify-between rounded-[14px] bg-[#F8F6F1] pl-3.5 pr-1">
+                <span className="text-[15px] font-semibold">{s}</span>
+                {pinned ? (
+                  <span
+                    className="flex h-11 w-11 items-center justify-center text-muted/70"
+                    title="มีนัดหมายอยู่ จึงลบออกจากรายชื่อไม่ได้"
+                    aria-label={`${s} มีนัดหมายอยู่ ลบไม่ได้`}
+                  >
+                    <Icon name="lock" size={14} />
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => {
+                      if (window.confirm(`ลบ ${s} ออกจากรายชื่อทนาย?`)) onRemoveStaff(s)
+                    }}
+                    className="flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors active:bg-white"
+                    aria-label={`ลบ ${s}`}
+                  >
+                    <Icon name="x" size={16} />
+                  </button>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <div className="mt-2.5 flex gap-2">
           <input
             className="ios-input"
             placeholder="ชื่อทนายใหม่…"
@@ -47,35 +85,54 @@ export default function Drawer({
             onChange={(e) => setName(e.target.value)}
           />
           <button
-            className="ios-btn shrink-0 bg-black px-4 text-white"
+            className="ios-btn shrink-0 bg-ink px-4 font-bold text-white"
             onClick={() => {
               if (!name.trim()) return
               onAddStaff(name.trim())
               setName('')
             }}
           >
-            + เพิ่ม
+            <Icon name="plus" size={17} />
+            เพิ่ม
           </button>
         </div>
 
-        <div className="mb-1 mt-5 text-[13px] font-semibold text-gray-500">📤 ส่งออก</div>
+        <div className="mb-1.5 mt-6 text-[12px] font-bold text-muted">ส่งออก</div>
         <button
           onClick={() => downloadAllICS(items)}
           disabled={items.length === 0}
-          className="ios-btn w-full bg-iosBlue text-white disabled:opacity-40"
+          className="ios-btn w-full bg-iosBlue font-bold text-white"
         >
-          โหลด .ics นัดทั้งหมด ({items.length})
+          <Icon name="download" size={17} />
+          ดาวน์โหลด .ics ({items.length} นัด)
         </button>
-        <div className="mt-1 text-[12px] text-gray-500">
-          เอาไฟล์ไปเปิดในปฏิทิน iPhone ได้ทันที
+        <div className="mt-1.5 text-[12px] leading-relaxed text-muted">
+          นำไฟล์ไปเปิดในปฏิทิน iPhone ได้ทันที
         </div>
 
-        <div className="mb-1 mt-5 text-[13px] font-semibold text-gray-500">ℹ️ ข้อมูล</div>
-        <div className="rounded-xl bg-iosBg p-3 text-[14px] text-gray-600">
-          ⚖️ มีข้อมูลศาล {COURTS.length} แห่ง
-          <br />
-          📌 พิมพ์ชื่อศาลเพิ่มเองได้ถ้าไม่มีในลิสต์
+        <div className="mb-1.5 mt-6 text-[12px] font-bold text-muted">ข้อมูล</div>
+        <div className="flex items-start gap-2.5 rounded-[14px] bg-[#F8F6F1] p-3.5 text-[13px] leading-relaxed text-muted">
+          <Icon name="info" size={16} className="mt-0.5 shrink-0" />
+          <span>
+            มีรายชื่อศาล {COURTS.length} แห่ง
+            <br />
+            พิมพ์ชื่อศาลเพิ่มเองได้ถ้าไม่มีในรายการ
+          </span>
         </div>
+
+        {onSignOut && (
+          <button
+            onClick={() => {
+              onClose()
+              onSignOut()
+            }}
+            className="ios-btn mt-6 w-full border border-line bg-white font-bold text-iosRed"
+          >
+            <Icon name="logOut" size={17} />
+            ออกจากระบบ
+          </button>
+        )}
+      </div>
       </div>
     </div>
   )

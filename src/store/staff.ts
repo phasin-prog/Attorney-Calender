@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { DEFAULT_STAFF } from '../data/courts'
+import { DEFAULT_STAFF } from '../data/staff'
 
 const LS_KEY = 'lawyer-staff-v1'
 

@@ -26,14 +26,21 @@ export function useUpcoming(items: Appointment[]): Upcoming | null {
   return future ?? null
 }
 
-export function useNotifyPermission(): { granted: boolean; ask: () => Promise<void> } {
+export type NotifyResult = 'granted' | 'denied' | 'unsupported'
+
+export function useNotifyPermission(): { granted: boolean; ask: () => Promise<NotifyResult> } {
   const [granted, setGranted] = useState(
     typeof Notification !== 'undefined' && Notification.permission === 'granted',
   )
-  const ask = async () => {
-    if (typeof Notification === 'undefined') return
-    const r = await Notification.requestPermission()
-    setGranted(r === 'granted')
+  const ask = async (): Promise<NotifyResult> => {
+    if (typeof Notification === 'undefined') return 'unsupported'
+    try {
+      const r = await Notification.requestPermission()
+      setGranted(r === 'granted')
+      return r === 'granted' ? 'granted' : 'denied'
+    } catch {
+      return 'denied'
+    }
   }
   return { granted, ask }
 }

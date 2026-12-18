@@ -101,13 +101,12 @@ export function appleMapsLink(court: string): string {
 
 export function lineShareText(a: Appointment): string {
   return [
-    `📌 นัดทนาย ${thaiDateLabel(a.date)} ${thaiTimeLabel(a.start_time)}–${thaiTimeLabel(a.end_time)}`,
+    `นัดทนาย ${thaiDateLabel(a.date)} ${thaiTimeLabel(a.start_time)}–${thaiTimeLabel(a.end_time)}`,
     `ลูกความ: ${a.client_name}${a.side ? ` (ฝ่าย${SIDE_LABEL[a.side]})` : ''}`,
     `สถานที่: ${a.court}${a.room ? ` ${a.room}` : ''}`,
     `งานของ: ${a.owner}`,
     a.case_no ? `คดี: ${a.case_no}` : '',
     a.note ? `โน้ต: ${a.note}` : '',
-    `📅 ${thaiFullDate(a.date)}`,
   ]
     .filter(Boolean)
     .join('\n')

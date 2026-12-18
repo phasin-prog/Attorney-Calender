@@ -1,24 +1,79 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import type { Session } from '@supabase/supabase-js'
 import CalendarStrip from './components/CalendarStrip'
 import Timeline from './components/Timeline'
-import DetailModal from './components/DetailModal'
 import DeleteConfirm from './components/DeleteConfirm'
-import SharedView from './components/SharedView'
 import MonthView from './components/MonthView'
-import Drawer from './components/Drawer'
 import UpcomingBanner from './components/UpcomingBanner'
-import AppointmentSheet from './components/AppointmentSheet'
+import LoginScreen from './components/LoginScreen'
+import Icon, { type IconName } from './components/Icon'
 import { useUpcoming, useNotifyPermission } from './hooks/useUpcoming'
-import { todayStr, useAppointments } from './store/useAppointments'
+import { subscribeRealtime, todayStr, useAppointments } from './store/useAppointments'
 import { useStaff } from './store/staff'
-import { hasCloud } from './lib/supabase'
+import { hasCloud, supabase } from './lib/supabase'
+import { searchRemote } from './lib/search'
 import { thaiDateLabel, thaiFullDate } from './lib/thai'
 import type { Appointment } from './types'
 
+// แยก chunk ของฟอร์ม/รายละเอียด/เมนู (มีข้อมูลศาล ~115KB) ออกจาก JS ก้อนแรก
+const AppointmentSheet = lazy(() => import('./components/AppointmentSheet'))
+const DetailModal = lazy(() => import('./components/DetailModal'))
+const Drawer = lazy(() => import('./components/Drawer'))
+const SharedView = lazy(() => import('./components/SharedView'))
+
 type Tab = 'today' | 'cards' | 'search'
 
+const authRequired = import.meta.env.VITE_REQUIRE_AUTH === 'true' && supabase !== null
+
+/** ครอบแอปด้วยด่านล็อกอิน (เปิดใช้เฉพาะเมื่อตั้ง VITE_REQUIRE_AUTH=true) */
 export default function App() {
-  const { items, fetchAll, add, update, remove, toggleDone } = useAppointments()
+  const [session, setSession] = useState<Session | null>(null)
+  const [ready, setReady] = useState(!authRequired)
+  const sharedCode = location.hash.match(/^#\/v\/(.+)$/)?.[1] ?? null
+
+  useEffect(() => {
+    if (!authRequired || !supabase) return
+    let alive = true
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!alive) return
+      setSession(data.session)
+      setReady(true)
+    })
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    return () => {
+      alive = false
+      sub.subscription.unsubscribe()
+    }
+  }, [])
+
+  // ลิงก์แชร์อ่านอย่างเดียวไม่ต้องล็อกอิน (ข้อมูลอยู่ในตัวลิงก์ ไม่ได้ query ฐานข้อมูล)
+  if (sharedCode) {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-iosBg" />}>
+        <SharedView code={sharedCode} />
+      </Suspense>
+    )
+  }
+  if (!ready) return <div className="min-h-dvh bg-iosBg" />
+  if (authRequired && !session) return <LoginScreen />
+  return <AppMain authRequired={authRequired} />
+}
+
+function AppMain({ authRequired }: { authRequired: boolean }) {
+  const {
+    items,
+    loaded,
+    pending,
+    syncing,
+    syncError,
+    fetchAll,
+    add,
+    update,
+    remove,
+    toggleDone,
+    retrySync,
+    cacheItems,
+  } = useAppointments()
   const { staff, addStaff, removeStaff } = useStaff()
   const [selected, setSelected] = useState(todayStr())
   const [month, setMonth] = useState(() => {
@@ -38,9 +93,13 @@ export default function App() {
   })
   const [tab, setTab] = useState<Tab>('today')
   const [q, setQ] = useState('')
+  const [remoteResults, setRemoteResults] = useState<Appointment[]>([])
+  const [remoteLoading, setRemoteLoading] = useState(false)
+  const [ownerFilter, setOwnerFilter] = useState('')
   const up = useUpcoming(items)
   const { granted, ask } = useNotifyPermission()
   const toastTimer = useRef<number | null>(null)
+  const lastFetchRef = useRef(0)
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -48,9 +107,61 @@ export default function App() {
     toastTimer.current = window.setTimeout(() => setToast(''), 3500)
   }
 
+  const askNotify = async () => {
+    const r = await ask()
+    if (r === 'granted') showToast('เปิดการแจ้งเตือนแล้ว')
+    else if (r === 'denied') showToast('เบราว์เซอร์ไม่อนุญาตการแจ้งเตือน')
+    else showToast('อุปกรณ์นี้ยังไม่รองรับ — บน iPhone ให้เพิ่มลงหน้าจอโฮมก่อน')
+  }
+
+  // ดึงครั้งแรก + ดึงใหม่เมื่อกลับเข้าแอป/เน็ตกลับมา (เว้นอย่างน้อย 30 วิ)
   useEffect(() => {
+    lastFetchRef.current = Date.now()
     void fetchAll()
+    const onWake = () => {
+      if (document.visibilityState !== 'visible') return
+      if (Date.now() - lastFetchRef.current < 30000) return
+      lastFetchRef.current = Date.now()
+      void fetchAll()
+    }
+    document.addEventListener('visibilitychange', onWake)
+    window.addEventListener('focus', onWake)
+    window.addEventListener('online', onWake)
+    return () => {
+      document.removeEventListener('visibilitychange', onWake)
+      window.removeEventListener('focus', onWake)
+      window.removeEventListener('online', onWake)
+    }
   }, [fetchAll])
+
+  // รับการเปลี่ยนแปลงจากเครื่องอื่นแบบ Realtime เฉพาะตอนเปิดแอปอยู่ (ประหยัดแบต)
+  useEffect(() => {
+    let stop: (() => void) | null = null
+    const sync = () => {
+      if (document.visibilityState === 'visible') {
+        if (!stop) stop = subscribeRealtime()
+      } else {
+        stop?.()
+        stop = null
+      }
+    }
+    sync()
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      document.removeEventListener('visibilitychange', sync)
+      stop?.()
+    }
+  }, [])
+
+  // โหลด chunk ที่อาจใช้บ่อยแบบเงียบ ๆ หลังหน้าแรกพร้อมแล้ว
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void import('./components/AppointmentSheet')
+      void import('./components/DetailModal')
+      void import('./components/Drawer')
+    }, 2000)
+    return () => window.clearTimeout(t)
+  }, [])
 
   // ปุ่มลัด: N = นัดใหม่, / = ค้นหา
   useEffect(() => {
@@ -81,46 +192,99 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [up?.item.id])
 
+  const visibleItems = useMemo(
+    () => (ownerFilter ? items.filter((a) => a.owner === ownerFilter) : items),
+    [items, ownerFilter],
+  )
+
   const counts = useMemo(() => {
     const c: Record<string, number> = {}
-    for (const a of items) c[a.date] = (c[a.date] ?? 0) + 1
+    for (const a of visibleItems) c[a.date] = (c[a.date] ?? 0) + 1
     return c
-  }, [items])
+  }, [visibleItems])
 
   const sorted = (list: Appointment[]) =>
     [...list].sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))
 
   const dayItems = useMemo(
-    () => sorted(items.filter((a) => a.date === selected)),
-    [items, selected],
+    () => sorted(visibleItems.filter((a) => a.date === selected)),
+    [visibleItems, selected],
   )
 
   const monthItems = useMemo(() => {
     const prefix = `${month.y}-${String(month.m).padStart(2, '0')}`
-    return sorted(items.filter((a) => a.date.startsWith(prefix)))
-  }, [items, month])
+    return sorted(visibleItems.filter((a) => a.date.startsWith(prefix)))
+  }, [visibleItems, month])
 
   const monthDayItems = useMemo(
     () => monthItems.filter((a) => a.date === selected),
     [monthItems, selected],
   )
 
+  // ค้นหาในเครื่องทันที + ยิงค้นฝั่งเซิร์ฟเวอร์ (RPC) แบบ debounce สำหรับนัดเก่านอกแคช
+  useEffect(() => {
+    const s = q.trim()
+    if (s.length < 2) {
+      setRemoteResults([])
+      setRemoteLoading(false)
+      return
+    }
+    let cancelled = false
+    setRemoteLoading(true)
+    const t = window.setTimeout(async () => {
+      const rows = await searchRemote(s)
+      if (cancelled) return
+      if (rows) {
+        cacheItems(rows)
+        setRemoteResults(rows)
+      } else {
+        setRemoteResults([])
+      }
+      setRemoteLoading(false)
+    }, 250)
+    return () => {
+      cancelled = true
+      window.clearTimeout(t)
+    }
+  }, [q, cacheItems])
+
   const results = useMemo(() => {
     const s = q.trim()
     if (!s) return []
-    return sorted(
-      items.filter((a) =>
-        `${a.client_name} ${a.court} ${a.owner} ${a.case_no ?? ''} ${a.note ?? ''}`.includes(s),
-      ),
-    ).slice(0, 50)
-  }, [items, q])
+    const needle = s.toLowerCase()
+    const seen = new Set<string>()
+    const out: Appointment[] = []
+    for (const a of items) {
+      if (
+        `${a.client_name} ${a.court} ${a.owner} ${a.case_no ?? ''} ${a.note ?? ''}`
+          .toLowerCase()
+          .includes(needle)
+      ) {
+        seen.add(a.id)
+        out.push(a)
+      }
+    }
+    for (const a of remoteResults) {
+      if (!seen.has(a.id)) {
+        seen.add(a.id)
+        out.push(a)
+      }
+    }
+    return sorted(out).slice(0, 50)
+  }, [items, q, remoteResults])
 
   const courtsInUse = useMemo(() => [...new Set(items.map((x) => x.court).filter(Boolean))], [items])
   const ownersInUse = useMemo(() => [...new Set(items.map((x) => x.owner).filter(Boolean))], [items])
   const allStaff = useMemo(() => [...new Set([...staff, ...ownersInUse])], [staff, ownersInUse])
 
   // เปิดจากลิงก์แชร์ #/v/xxxx → หน้าเดียวอ่านอย่างเดียว
-  if (shared) return <SharedView code={shared} />
+  if (shared) {
+    return (
+      <Suspense fallback={<div className="min-h-dvh bg-iosBg" />}>
+        <SharedView code={shared} />
+      </Suspense>
+    )
+  }
 
   const pickMonthDay = (d: string) => {
     setSelected(d)
@@ -128,42 +292,91 @@ export default function App() {
     setMonth({ y, m })
   }
 
+  const changeMonth = (y: number, m: number) => {
+    setMonth({ y, m })
+    const prefix = `${y}-${String(m).padStart(2, '0')}`
+    if (!selected.startsWith(prefix)) {
+      const firstWith = visibleItems
+        .filter((a) => a.date.startsWith(prefix))
+        .map((a) => a.date)
+        .sort()[0]
+      setSelected(firstWith ?? `${prefix}-01`)
+    }
+  }
+
   return (
     <div className="mx-auto min-h-dvh w-full max-w-md bg-iosBg pb-28">
-      <header className="sticky top-0 z-10 bg-iosBg px-4 pb-2 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setDrawer(true)}
-            className="rounded-xl bg-white px-3 py-2 text-[20px] shadow-sm"
-            aria-label="เมนู"
-          >
-            ☰
+      <header className="sticky top-0 z-10 bg-iosBg/95 px-4 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-sm">
+        <div className="flex items-center gap-3">
+          <button onClick={() => setDrawer(true)} className="icon-btn" aria-label="เมนู">
+            <Icon name="menu" size={20} />
           </button>
-          <h1 className="text-[24px] font-extrabold leading-tight">นัดหมายทนาย</h1>
+          <h1 className="min-w-0 flex-1 truncate text-[22px] font-extrabold leading-tight tracking-[-0.01em]">
+            นัดหมายทนาย
+          </h1>
+          {!granted ? (
+            <button
+              onClick={() => void askNotify()}
+              className="icon-btn relative border-iosBlue/30 text-iosBlue"
+              aria-label="เปิดการแจ้งเตือน"
+              title="เปิดการแจ้งเตือน"
+            >
+              <Icon name="bell" size={19} />
+              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-iosOrange" />
+            </button>
+          ) : (
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center text-muted" aria-hidden="true">
+              <Icon name="bell" size={19} />
+            </div>
+          )}
         </div>
-        <div className="mt-0.5 text-[13px] text-gray-600">
-          {hasCloud() ? '● ซิงก์สำนักงาน' : '○ ออฟไลน์ในเครื่อง'} · {items.length} นัด
-          {!granted && (
-            <button onClick={() => void ask()} className="ml-2 font-semibold text-iosBlue">
-              เปิดแจ้งเตือน
+        <div className="mt-1.5 flex min-h-[22px] flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-[12px] text-muted">
+          <span className="inline-flex items-center gap-1.5">
+            <span className={`h-1.5 w-1.5 rounded-full ${hasCloud() ? 'bg-emerald-600' : 'bg-gray-400'}`} />
+            {hasCloud() ? 'ซิงก์สำนักงาน' : 'ออฟไลน์ในเครื่อง'} · {items.length} นัด
+          </span>
+          {!loaded && items.length > 0 && <span>· กำลังอัปเดต…</span>}
+          {loaded && syncing && (
+            <span className="inline-flex items-center gap-1">
+              <Icon name="refresh" size={12} className="animate-spin" />
+              กำลังซิงก์…
+            </span>
+          )}
+          {loaded && !syncing && pending > 0 && !syncError && <span>· รอซิงก์ {pending}</span>}
+          {syncError && (
+            <button onClick={retrySync} className="inline-flex min-h-[28px] items-center gap-1 font-semibold text-iosOrange">
+              <Icon name="alertCircle" size={13} />
+              {syncError} · ลองใหม่
             </button>
           )}
         </div>
       </header>
 
-      <main className="flex flex-col gap-3 px-3">
-        <UpcomingBanner up={up} />
+      <main className="flex flex-col gap-3 px-3.5">
+        {tab === 'today' && <UpcomingBanner up={up} onOpen={setDetail} />}
 
+        {!loaded && items.length === 0 ? (
+          <div className="flex flex-col gap-3" aria-busy="true" aria-label="กำลังโหลดนัดหมาย">
+            <div className="ios-card h-16 animate-pulse" />
+            <div className="ios-card h-24 animate-pulse" />
+            <div className="ios-card h-24 animate-pulse" />
+            <div className="ios-card h-24 animate-pulse" />
+          </div>
+        ) : (
+          <>
         {tab === 'today' && (
           <>
             <CalendarStrip selected={selected} counts={counts} onSelect={setSelected} />
-            <div className="flex items-center justify-between px-1">
-              <div className="text-[15px] font-bold text-gray-600">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="min-w-0 truncate text-[14px] font-semibold text-muted">
                 {thaiDateLabel(selected)} · {dayItems.length} นัด
               </div>
-              <button onClick={() => setSelected(todayStr())} className="text-[14px] font-semibold text-iosBlue">
-                วันนี้
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} staff={allStaff} />
+                <button onClick={() => setSelected(todayStr())} className="chip-btn">
+                  วันนี้
+                </button>
+              </div>
             </div>
             <Timeline items={dayItems} onOpen={setDetail} />
           </>
@@ -176,25 +389,28 @@ export default function App() {
               month={month.m}
               counts={counts}
               selected={selected}
-              onMonth={(y, m) => setMonth({ y, m })}
+              onMonth={changeMonth}
               onSelect={pickMonthDay}
             />
-            <div className="flex items-center justify-between px-1">
-              <div className="text-[15px] font-bold text-gray-600">
+            <div className="flex items-center justify-between gap-2 px-1">
+              <div className="min-w-0 truncate text-[14px] font-semibold text-muted">
                 {wholeMonth ? `ทั้งเดือน · ${monthItems.length} นัด` : `${thaiDateLabel(selected)} · ${monthDayItems.length} นัด`}
               </div>
-              <button onClick={() => setWholeMonth(!wholeMonth)} className="text-[14px] font-semibold text-iosBlue">
-                {wholeMonth ? 'ดูเป็นวัน' : 'ดูทั้งเดือน'}
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <OwnerFilter value={ownerFilter} onChange={setOwnerFilter} staff={allStaff} />
+                <button onClick={() => setWholeMonth(!wholeMonth)} className="chip-btn">
+                  {wholeMonth ? 'ดูเป็นวัน' : 'ดูทั้งเดือน'}
+                </button>
+              </div>
             </div>
             {wholeMonth ? (
               <div className="flex flex-col gap-4">
                 {monthItems.length === 0 && (
-                  <div className="ios-card p-6 text-center text-gray-500">เดือนนี้ยังไม่มีนัด</div>
+                  <div className="ios-card px-6 py-10 text-center text-[14px] text-muted">เดือนนี้ยังไม่มีนัด</div>
                 )}
                 {groupByDate(monthItems).map(([d, list]) => (
                   <div key={d}>
-                    <div className="mb-1.5 px-1 text-[14px] font-bold text-gray-600">{thaiFullDate(d)}</div>
+                    <div className="mb-1.5 px-1 text-[13px] font-bold text-muted">{thaiFullDate(d)}</div>
                     <Timeline items={list} onOpen={setDetail} />
                   </div>
                 ))}
@@ -206,62 +422,149 @@ export default function App() {
         )}
 
         {tab === 'search' && (
-          <div className="flex flex-col gap-2">
-            <input
-              className="ios-input bg-white"
-              placeholder="ค้นหา ชื่อ / ศาล / ทนาย / เลขคดี  (กด / )"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              autoFocus
-            />
-            <Timeline items={results} showDate onOpen={setDetail} />
+          <div className="flex flex-col gap-3">
+            <div className="relative">
+              <Icon
+                name="search"
+                size={18}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
+              />
+              <input
+                className="ios-input pl-10"
+                placeholder="ชื่อลูกความ ศาล ทนาย เลขคดี"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                autoFocus
+              />
+            </div>
+            {q.trim().length >= 2 && remoteLoading && (
+              <div className="px-1 text-[12px] text-muted">กำลังค้นหาเพิ่มเติม…</div>
+            )}
+            {q.trim() ? (
+              results.length > 0 ? (
+                <>
+                  <div className="px-1 text-[13px] font-semibold text-muted">พบ {results.length} รายการ</div>
+                  <Timeline items={results} showDate onOpen={setDetail} />
+                </>
+              ) : (
+                <div className="ios-card flex flex-col items-center gap-2 px-6 py-10 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-iosBg text-muted">
+                    <Icon name="search" size={22} />
+                  </div>
+                  <div className="text-[15px] font-bold">ไม่พบนัดที่ค้นหา</div>
+                  <div className="text-[13px] text-muted">ลองพิมพ์ชื่ออื่น หรือล้างคำค้น</div>
+                  <button onClick={() => setQ('')} className="chip-btn mt-1">
+                    ล้างคำค้น
+                  </button>
+                </div>
+              )
+            ) : (
+              <div className="ios-card flex flex-col items-center gap-2 px-6 py-10 text-center">
+                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-iosBg text-muted">
+                  <Icon name="search" size={22} />
+                </div>
+                <div className="text-[15px] font-bold">ค้นหานัดหมาย</div>
+                <div className="text-[13px] text-muted">พิมพ์ชื่อลูกความ ศาล ทนาย หรือเลขคดี</div>
+              </div>
+            )}
           </div>
+        )}
+          </>
         )}
       </main>
 
-      <button
-        onClick={() => setSheet(true)}
-        className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-20 h-14 w-14 rounded-full bg-iosBlue text-[28px] font-bold text-white shadow-lg active:scale-95"
-        aria-label="นัดใหม่"
-      >
-        +
-      </button>
-
-      <nav className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md border-t bg-white/90 pb-[env(safe-area-inset-bottom)] backdrop-blur">
-        <div className="grid grid-cols-3 text-center text-[14px] font-semibold">
+      <nav className="fixed inset-x-0 bottom-0 z-10 mx-auto max-w-md border-t border-line bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur">
+        <div className="grid grid-cols-4">
           {(
             [
-              ['today', 'วันนี้'],
-              ['cards', 'การ์ด'],
-              ['search', 'ค้นหา'],
-            ] as [Tab, string][]
-          ).map(([t, label]) => (
-            <button key={t} onClick={() => setTab(t)} className={`py-3 ${tab === t ? 'text-iosBlue' : 'text-gray-500'}`}>
-              {label}
-            </button>
-          ))}
+              ['today', 'วันนี้', 'calendarDays'],
+              ['cards', 'ปฏิทิน', 'calendar'],
+            ] as [Tab, string, IconName][]
+          ).map(([t, label, icon]) => {
+            const active = tab === t
+            return (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                  active ? 'text-iosBlue' : 'text-muted'
+                }`}
+              >
+                <Icon name={icon} size={22} strokeWidth={active ? 2.1 : 1.8} />
+                {label}
+              </button>
+            )
+          })}
+          <button
+            onClick={() => setSheet(true)}
+            aria-label="เพิ่มนัดใหม่"
+            className="flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold text-iosBlue"
+          >
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-iosBlue text-white shadow-float">
+              <Icon name="plus" size={18} strokeWidth={2.2} />
+            </span>
+            เพิ่มนัด
+          </button>
+          {(
+            [['search', 'ค้นหา', 'search']] as [Tab, string, IconName][]
+          ).map(([t, label, icon]) => {
+            const active = tab === t
+            return (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex min-h-[58px] flex-col items-center justify-center gap-0.5 text-[11px] font-semibold transition-colors ${
+                  active ? 'text-iosBlue' : 'text-muted'
+                }`}
+              >
+                <Icon name={icon} size={22} strokeWidth={active ? 2.1 : 1.8} />
+                {label}
+              </button>
+            )
+          })}
         </div>
       </nav>
 
-      <Drawer
-        open={drawer}
-        onClose={() => setDrawer(false)}
-        staff={allStaff}
-        onAddStaff={addStaff}
-        onRemoveStaff={removeStaff}
-        items={items}
-      />
+      {drawer && (
+        <Suspense fallback={<div className="fixed inset-0 z-40 bg-black/20" />}>
+          <Drawer
+            open={drawer}
+            onClose={() => setDrawer(false)}
+            staff={allStaff}
+            onAddStaff={addStaff}
+            onRemoveStaff={removeStaff}
+            items={items}
+            pinnedStaff={ownersInUse}
+            onSignOut={
+              authRequired
+                ? () => {
+                    void supabase?.auth.signOut()
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
 
-      <DetailModal
-        item={detail ? (items.find((x) => x.id === detail.id) ?? detail) : null}
-        onClose={() => setDetail(null)}
-        onToggle={(id) => void toggleDone(id)}
-        onEdit={(a) => {
-          setDetail(null)
-          setEditing(a)
-        }}
-        onAskDelete={(a) => setDeleting(a)}
-      />
+      {detail && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/20" />}>
+          <DetailModal
+            item={items.find((x) => x.id === detail.id) ?? detail}
+            onClose={() => setDetail(null)}
+            onToggle={(id) => void toggleDone(id)}
+            onEdit={(a) => {
+              setDetail(null)
+              setEditing(a)
+            }}
+            onAskDelete={(a) => {
+              setDetail(null)
+              setDeleting(a)
+            }}
+          />
+        </Suspense>
+      )}
 
       {deleting && (
         <DeleteConfirm
@@ -279,34 +582,71 @@ export default function App() {
       )}
 
       {toast && (
-        <div className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[70] -translate-x-1/2 rounded-full bg-black/85 px-4 py-2.5 text-[14px] font-semibold text-white shadow-lg">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[70] flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-[13px] font-semibold text-white shadow-lg"
+        >
+          <Icon name="checkCircle" size={16} />
           {toast}
         </div>
       )}
 
-      <AppointmentSheet
-        open={sheet || editing !== null}
-        initial={editing}
-        date={selected}
-        staff={allStaff}
-        onAddStaff={addStaff}
-        courtsInUse={courtsInUse}
-        dayItems={dayItems}
-        onClose={() => {
-          setSheet(false)
-          setEditing(null)
-        }}
-        onSave={async (d) => {
-          if (editing) {
-            await update(editing.id, d)
-            setEditing(null)
-          } else {
-            await add(d)
-          }
-          setSelected(d.date)
-        }}
-      />
+      {(sheet || editing !== null) && (
+        <Suspense fallback={<div className="fixed inset-0 z-50 bg-black/20" />}>
+          <AppointmentSheet
+            open={sheet || editing !== null}
+            initial={editing}
+            date={selected}
+            staff={allStaff}
+            onAddStaff={addStaff}
+            courtsInUse={courtsInUse}
+            allItems={items}
+            onClose={() => {
+              setSheet(false)
+              setEditing(null)
+            }}
+            onSave={async (d) => {
+              if (editing) {
+                await update(editing.id, d)
+                setEditing(null)
+              } else {
+                await add(d)
+              }
+              setSelected(d.date)
+            }}
+          />
+        </Suspense>
+      )}
     </div>
+  )
+}
+
+function OwnerFilter({
+  value,
+  onChange,
+  staff,
+}: {
+  value: string
+  onChange: (v: string) => void
+  staff: string[]
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label="กรองตามทนาย"
+      className={`min-h-[40px] max-w-[118px] rounded-full border px-3 text-[13px] font-semibold outline-none transition-colors ${
+        value ? 'border-iosBlue bg-[#EAF1F8] text-iosBlue' : 'border-line bg-white text-ink'
+      }`}
+    >
+      <option value="">ทุกทนาย</option>
+      {staff.map((s) => (
+        <option key={s} value={s}>
+          {s}
+        </option>
+      ))}
+    </select>
   )
 }
 

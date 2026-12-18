@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Appointment } from '../types'
 import { thaiDateLabel, thaiTimeLabel } from '../lib/thai'
+import { useModal } from '../hooks/useModal'
+import Icon from './Icon'
 
 const HOLD_MS = 1200
 
@@ -24,7 +26,15 @@ export default function DeleteConfirm({
     setHold(0)
   }
 
+  useEffect(() => stop, [])
+
+  const panelRef = useModal<HTMLDivElement>(true, () => {
+    stop()
+    onClose()
+  })
+
   const start = () => {
+    if (timer.current !== null) return
     const t0 = Date.now()
     timer.current = window.setInterval(() => {
       const p = (Date.now() - t0) / HOLD_MS
@@ -39,50 +49,89 @@ export default function DeleteConfirm({
 
   return (
     <div className="fixed inset-0 z-[60]" role="alertdialog" aria-modal="true" aria-label="ยืนยันการลบ">
-      <div className="absolute inset-0 bg-black/50" onClick={() => { stop(); onClose() }} />
-      <div className="absolute inset-x-0 bottom-0 mx-auto max-w-md rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl">
+      <div
+        className="absolute inset-0 bg-black/45"
+        onClick={() => {
+          stop()
+          onClose()
+        }}
+      />
+      <div
+        ref={panelRef}
+        className="absolute inset-x-0 bottom-0 mx-auto max-w-md rounded-t-[24px] bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl"
+      >
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-line" />
         {step === 1 ? (
           <>
-            <div className="text-[20px] font-extrabold">🗑️ ลบนักนี้?</div>
-            <div className="mt-2 rounded-2xl bg-amber-50 p-3 text-[15px]">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-red-50 text-iosRed">
+                <Icon name="trash" size={18} />
+              </div>
+              <div className="text-[20px] font-extrabold">ลบนัดนี้?</div>
+            </div>
+            <div className="mt-3 rounded-[14px] border border-line bg-[#F8F6F1] p-3.5 text-[14px]">
               <div className="font-bold">
                 {thaiTimeLabel(item.start_time)} · {item.client_name}
               </div>
-              <div className="text-gray-600">
+              <div className="mt-0.5 text-muted">
                 {thaiDateLabel(item.date)} · {item.court} · งาน: {item.owner}
               </div>
             </div>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              <button onClick={onClose} className="ios-btn bg-iosBg font-bold">
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button onClick={onClose} className="ios-btn border border-line bg-white font-bold" autoFocus>
                 เก็บไว้
               </button>
-              <button onClick={() => setStep(2)} className="ios-btn bg-amber-500 font-bold text-white">
-                ไปต่อ →
+              <button onClick={() => setStep(2)} className="ios-btn bg-iosRed font-bold text-white">
+                ดำเนินการต่อ
+                <Icon name="chevronRight" size={17} />
               </button>
             </div>
           </>
         ) : (
-          <div className="rounded-2xl bg-red-50 p-1">
-            <div className="text-[20px] font-extrabold text-iosRed">🛑 ยืนยันครั้งที่ 2 — ลบถาวร!</div>
-            <ul className="mt-2 list-disc pl-5 text-[15px] font-semibold text-red-900">
-              <li>นัดนี้จะหายจากทุกเครื่องทันที</li>
-              <li>กู้คืนไม่ได้</li>
-              <li>แจ้งทนาย {item.owner} ก่อนลบ</li>
+          <div className="rounded-[16px] border border-[#F1C8C2] bg-[#FDF1EF] p-4">
+            <div className="flex items-start gap-2.5">
+              <Icon name="alertTriangle" size={20} className="mt-0.5 shrink-0 text-iosRed" />
+              <div className="text-[18px] font-extrabold leading-snug text-iosRed">ยืนยันครั้งที่ 2 — ลบถาวร</div>
+            </div>
+            <ul className="mt-3 flex flex-col gap-1.5 pl-7 text-[14px] font-medium text-[#6b1f17]">
+              <li className="list-disc">นัดนี้จะหายจากทุกเครื่องทันที</li>
+              <li className="list-disc">กู้คืนไม่ได้</li>
+              <li className="list-disc">แจ้งผู้รับผิดชอบ ({item.owner}) ก่อนลบ</li>
             </ul>
             <button
               onPointerDown={start}
               onPointerUp={stop}
               onPointerLeave={stop}
+              onPointerCancel={stop}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault()
+                  start()
+                }
+              }}
+              onKeyUp={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault()
+                  stop()
+                }
+              }}
+              onBlur={stop}
               onContextMenu={(e) => e.preventDefault()}
-              className="relative mt-3 w-full overflow-hidden rounded-xl bg-iosRed py-4 font-extrabold text-white select-none"
+              className="relative mt-4 min-h-[52px] w-full touch-none select-none overflow-hidden rounded-[14px] bg-iosRed px-4 text-[15px] font-extrabold text-white"
             >
               <span
-                className="absolute inset-y-0 left-0 bg-black/30"
+                className="pointer-events-none absolute inset-y-0 left-0 bg-black/25"
                 style={{ width: `${Math.round(hold * 100)}%` }}
               />
-              <span className="relative">กดค้างเพื่อลบถาวร ⏳</span>
+              <span className="relative">กดค้างเพื่อลบถาวร</span>
             </button>
-            <button onClick={() => { stop(); onClose() }} className="ios-btn mt-2 w-full bg-white font-bold">
+            <button
+              onClick={() => {
+                stop()
+                onClose()
+              }}
+              className="ios-btn mt-2 w-full border border-line bg-white font-bold"
+            >
               ไม่ลบแล้ว
             </button>
           </div>

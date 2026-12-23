@@ -32,9 +32,11 @@ interface AuthState {
   profileLoading: boolean
   clerkUser: ClerkIdentity | null
   clerkSignOut: (() => Promise<void>) | null
+  clerkTokenIssue: string | null
   init: () => void
   setClerkUser: (u: ClerkIdentity | null) => void
   setClerkSignOut: (fn: (() => Promise<void>) | null) => void
+  setClerkTokenIssue: (msg: string | null) => void
   signIn: (email: string, password: string) => Promise<string | null>
   signOut: () => Promise<void>
 }
@@ -74,6 +76,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   profileLoading: false,
   clerkUser: null,
   clerkSignOut: null,
+  clerkTokenIssue: null,
   init: () => {
     if (started) return
     started = true
@@ -95,6 +98,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   },
   setClerkUser: (u) => set({ clerkUser: u, ready: true }),
   setClerkSignOut: (fn) => set({ clerkSignOut: fn }),
+  setClerkTokenIssue: (msg) => set({ clerkTokenIssue: msg }),
   signIn: async (email, password) => {
     if (!supabase) return 'โหมดออฟไลน์ไม่รองรับการเข้าสู่ระบบ'
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
@@ -110,6 +114,7 @@ export const useAuth = create<AuthState>((set, get) => ({
     if (supabase) await supabase.auth.signOut()
     set({ session: null, profile: null, clerkUser: null })
     if (clerkOut) await clerkOut()
+    set({ clerkTokenIssue: null })
   },
 }))
 

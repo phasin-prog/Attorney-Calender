@@ -9,4 +9,9 @@ export const CLERK_JWT_TEMPLATE: string =
   (import.meta.env.VITE_CLERK_JWT_TEMPLATE as string | undefined) ||
   'supabase'
 
+export const CLERK_PROXY_URL: string =
+  (typeof __CLERK_PROXY_URL__ !== 'undefined' && __CLERK_PROXY_URL__) ||
+  (import.meta.env.VITE_CLERK_PROXY_URL as string | undefined) ||
+  ''
+
 export const hasClerkConfig = Boolean(CLERK_PUBLISHABLE_KEY)

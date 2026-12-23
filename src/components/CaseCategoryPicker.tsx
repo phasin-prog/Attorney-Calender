@@ -8,8 +8,10 @@ import {
 import Icon from './Icon'
 
 /**
- * Drop Down ประเภทคดีตามแบบศาล (จัดกลุ่ม ก/ข/ค/ง) พร้อมช่องพิมพ์ค้นหา/พิมพ์เพิ่มเองได้
- * ค่า value ที่เก็บคือ "อักษรย่อ" ตามประกาศสำนักศาลยุติธรรม
+ * Drop Down ประเภทคดีตามแบบศาล (จัดกลุ่ม ก/ข/ค/ง) + พิมพ์เองได้อิสระ
+ * ค่า value ที่เก็บคือข้อความในช่อง (อักษรย่อ เช่น อ. / ผบ. หรือข้อความที่ผู้ใช้พิมพ์เอง)
+ * - พิมพ์ในช่อง = อัปเดตค่าตรง ๆ ไม่มีการเติม/แทนที่ข้อความอัตโนมัติ
+ * - คลิกเลือกรายการ = เติมอักษรย่อให้
  */
 export default function CaseCategoryPicker({
   id,
@@ -21,24 +23,10 @@ export default function CaseCategoryPicker({
   onChange: (abbr: string, option?: CaseCategoryOption) => void
 }) {
   const selected = useMemo(() => findCategoryByAbbr(value), [value])
-  const [text, setText] = useState(() => selected?.label ?? value)
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const boxRef = useRef<HTMLDivElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
-
-  // ถ้า value เปลี่ยนจากภายนอก (เช่น เลือกจากที่อื่น) ให้ซิงก์ข้อความ
-  useEffect(() => {
-    const opt = findCategoryByAbbr(value)
-    const label = opt?.label ?? value
-    setText((prev) => {
-      const prevOpt = findCategoryByAbbr(prev)
-      if (prev === label || (prevOpt && prevOpt.abbr === value)) return label
-      // ถ้าผู้ใช้พิมพ์เองอยู่ ไม่บังคับเปลี่ยน
-      if (prev && !opt && prev === value) return prev
-      return label
-    })
-  }, [value])
 
   useEffect(() => {
     if (!open) return
@@ -49,18 +37,17 @@ export default function CaseCategoryPicker({
     return () => document.removeEventListener('pointerdown', onDown)
   }, [open])
 
-  const query = text.trim().toLowerCase()
-  const showingSelectedLabel = Boolean(selected && text === selected.label)
+  const query = value.trim().toLowerCase()
 
   const filtered = useMemo(() => {
-    if (!query || showingSelectedLabel) return CASE_CATEGORY_OPTIONS
+    if (!query) return CASE_CATEGORY_OPTIONS
     return CASE_CATEGORY_OPTIONS.filter(
       (o) =>
         o.abbr.toLowerCase().includes(query) ||
         o.label.toLowerCase().includes(query) ||
         o.group.toLowerCase().includes(query),
     )
-  }, [query, showingSelectedLabel])
+  }, [query])
 
   useEffect(() => {
     setActive(0)
@@ -74,18 +61,13 @@ export default function CaseCategoryPicker({
 
   const select = (opt: CaseCategoryOption) => {
     onChange(opt.abbr, opt)
-    setText(opt.label)
     setOpen(false)
   }
 
   const handleText = (t: string) => {
-    setText(t)
+    // พิมพ์อิสระ: ส่งข้อความที่พิมพ์ตรง ๆ ไม่ auto-match/auto-fill
+    onChange(t)
     setOpen(true)
-    const byLabel = CASE_CATEGORY_OPTIONS.find((o) => o.label === t.trim())
-    const byAbbr = CASE_CATEGORY_OPTIONS.find((o) => o.abbr === t.trim())
-    const match = byLabel ?? byAbbr
-    if (match) onChange(match.abbr, match)
-    else onChange(t.trim())
   }
 
   return (
@@ -99,8 +81,8 @@ export default function CaseCategoryPicker({
           aria-controls="case-category-listbox"
           aria-autocomplete="list"
           aria-activedescendant={open && filtered[active] ? `case-cat-${active}` : undefined}
-          placeholder="เลือกประเภทคดี หรือพิมพ์ค้นหา/พิมพ์เพิ่มเอง…"
-          value={text}
+          placeholder="เลือกจากรายการ หรือพิมพ์อักษรย่อ/ประเภทเอง…"
+          value={value}
           onChange={(e) => handleText(e.target.value)}
           onFocus={() => setOpen(true)}
           onKeyDown={(e) => {
@@ -128,6 +110,7 @@ export default function CaseCategoryPicker({
           type="button"
           tabIndex={-1}
           aria-label="เปิดรายการประเภทคดี"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => setOpen((v) => !v)}
           className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted"
         >
@@ -142,8 +125,8 @@ export default function CaseCategoryPicker({
             className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-y-auto rounded-[14px] border border-line bg-white py-1 shadow-xl"
           >
             {filtered.length === 0 ? (
-              <div className="px-4 py-3 text-[13px] text-muted">
-                ไม่พบในรายการ — ใช้ข้อความ “{text.trim() || '-'}” เป็นอักษรย่อ/ประเภทคดีได้เลย
+              <div className="px-4 py-3 text-[13px] leading-relaxed text-muted">
+                ไม่พบในรายการ — ใช้ข้อความ “{value.trim() || '-'}” ที่พิมพ์ไว้เป็นประเภทคดี/อักษรย่อได้เลย
               </div>
             ) : (
               CASE_CATEGORY_GROUPS.map((g) => {
@@ -157,7 +140,7 @@ export default function CaseCategoryPicker({
                     {opts.map((o) => {
                       const idx = filtered.indexOf(o)
                       const isActive = idx === active
-                      const isSelected = o.abbr === value && o.label === text
+                      const isSelected = o.abbr === value
                       return (
                         <button
                           key={`${g.name}-${o.abbr}-${o.label}`}
@@ -188,8 +171,12 @@ export default function CaseCategoryPicker({
         )}
       </div>
       <div className="mt-1 text-[11px] leading-relaxed text-muted">
-        อักษรย่อที่ใช้: <span className="font-bold text-ink">{value || '-'}</span>
-        {selected ? ` · ${selected.label}` : ''}
+        อักษรย่อที่ใช้: <span className="font-bold text-ink">{value.trim() || '-'}</span>
+        {selected
+          ? ` · ${selected.label}`
+          : value.trim()
+            ? ' · กำหนดเอง (พิมพ์เอง)'
+            : ''}
       </div>
     </div>
   )

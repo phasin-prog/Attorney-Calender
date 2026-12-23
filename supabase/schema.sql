@@ -10,6 +10,11 @@ create table if not exists appointments (
   court text not null default '',
   room text,
   case_no text,
+  hearing_type text not null default '', -- นัดอะไร เช่น นัดสืบพยาน / นัดฟังคำพิพากษา
+  plaintiffs text[] not null default '{}', -- ชื่อโจทก์ (หลายคนได้)
+  defendants text[] not null default '{}', -- ชื่อจำเลย (หลายคนได้)
+  petitioners text[] not null default '{}', -- ชื่อผู้ร้อง (หลายคนได้)
+  objectors text[] not null default '{}', -- ชื่อผู้คัดค้าน (หลายคนได้)
   note text,
   status text not null default 'confirmed',
   created_at timestamptz not null default now(),
@@ -20,6 +25,11 @@ create table if not exists appointments (
 -- อัปเดตตารางเดิมที่สร้างไว้ก่อนหน้านี้ (รันซ้ำได้)
 alter table appointments add column if not exists updated_at timestamptz not null default now();
 alter table appointments add column if not exists deleted_at timestamptz;
+alter table appointments add column if not exists hearing_type text not null default '';
+alter table appointments add column if not exists plaintiffs text[] not null default '{}';
+alter table appointments add column if not exists defendants text[] not null default '{}';
+alter table appointments add column if not exists petitioners text[] not null default '{}';
+alter table appointments add column if not exists objectors text[] not null default '{}';
 
 -- ตั้ง updated_at อัตโนมัติฝั่งเซิร์ฟเวอร์ทุกครั้งที่แก้/ลบ (กันนาฬิกาเครื่องเพี้ยน)
 create or replace function touch_appt_updated_at() returns trigger as $$
@@ -52,11 +62,15 @@ end
 $$;
 
 -- ค้นหาฝั่งเซิร์ฟเวอร์ (ใช้หานัดเก่ากว่าช่วง 180 วัน/นอกแคชในเครื่อง)
+-- รวมชื่อคู่ความทุกฝ่าย + นัดอะไร เข้าไปในการค้นหาด้วย
 create extension if not exists pg_trgm;
+drop index if exists idx_appt_search_trgm;
+-- หมายเหตุ: index ใช้เฉพาะคอลัมน์ข้อความ (array_to_string ไม่ใช่ immutable จึงใส่ใน index ไม่ได้)
 create index if not exists idx_appt_search_trgm on appointments using gin (
   (
     coalesce(client_name, '') || ' ' || coalesce(court, '') || ' ' ||
-    coalesce(owner, '') || ' ' || coalesce(case_no, '') || ' ' || coalesce(note, '')
+    coalesce(owner, '') || ' ' || coalesce(case_no, '') || ' ' || coalesce(note, '') || ' ' ||
+    coalesce(hearing_type, '')
   ) gin_trgm_ops
 );
 
@@ -71,7 +85,12 @@ as $$
     and coalesce(q, '') <> ''
     and (
       coalesce(client_name, '') || ' ' || coalesce(court, '') || ' ' ||
-      coalesce(owner, '') || ' ' || coalesce(case_no, '') || ' ' || coalesce(note, '')
+      coalesce(owner, '') || ' ' || coalesce(case_no, '') || ' ' || coalesce(note, '') || ' ' ||
+      coalesce(hearing_type, '') || ' ' ||
+      coalesce(array_to_string(plaintiffs, ' '), '') || ' ' ||
+      coalesce(array_to_string(defendants, ' '), '') || ' ' ||
+      coalesce(array_to_string(petitioners, ' '), '') || ' ' ||
+      coalesce(array_to_string(objectors, ' '), '')
     ) ilike '%' || q || '%'
   order by date desc, start_time desc
   limit least(greatest(coalesce(lim, 50), 1), 100);

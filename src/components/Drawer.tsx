@@ -15,10 +15,12 @@ export default function Drawer({
   items,
   pinnedStaff = [],
   canEdit = true,
+  isAdmin = false,
   profileName,
   roleLabel,
   onLogin,
   onSignOut,
+  onOpenUsers,
 }: {
   open: boolean
   onClose: () => void
@@ -28,10 +30,12 @@ export default function Drawer({
   items: Appointment[]
   pinnedStaff?: string[]
   canEdit?: boolean
+  isAdmin?: boolean
   profileName?: string
   roleLabel?: string
   onLogin?: () => void
   onSignOut?: () => void
+  onOpenUsers?: () => void
 }) {
   const [name, setName] = useState('')
   const panelRef = useModal<HTMLDivElement>(open, onClose)
@@ -117,6 +121,26 @@ export default function Drawer({
               เพิ่ม
             </button>
           </div>
+        )}
+
+        {isAdmin && onOpenUsers && (
+          <>
+            <div className="mb-1.5 mt-6 text-[12px] font-bold text-muted">ผู้ดูแลระบบ</div>
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                onOpenUsers()
+              }}
+              className="ios-btn w-full border border-line bg-white font-bold text-ink"
+            >
+              <Icon name="shield" size={17} />
+              จัดการผู้ใช้และสิทธิ์
+            </button>
+            <div className="mt-1.5 text-[11px] leading-relaxed text-muted">
+              อนุมัติผู้สมัครใหม่ / กำหนดสิทธิ์ admin · staff · viewer
+            </div>
+          </>
         )}
 
         <div className="mb-1.5 mt-6 text-[12px] font-bold text-muted">ส่งออก</div>

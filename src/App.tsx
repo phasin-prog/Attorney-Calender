@@ -5,6 +5,7 @@ import DeleteConfirm from './components/DeleteConfirm'
 import MonthView from './components/MonthView'
 import UpcomingBanner from './components/UpcomingBanner'
 import LoginScreen from './components/LoginScreen'
+import SyncQueueSheet from './components/SyncQueueSheet'
 import Icon, { type IconName } from './components/Icon'
 import { useUpcoming, useNotifyPermission } from './hooks/useUpcoming'
 import { subscribeRealtime, todayStr, useAppointments } from './store/useAppointments'
@@ -16,7 +17,7 @@ import { searchRemote } from './lib/search'
 import { syncHint } from './lib/errors'
 import { caseClientName, formatCaseNumber } from './lib/cases'
 import { thaiDateLabel, thaiFullDate } from './lib/thai'
-import type { Appointment, LegalCase } from './types'
+import type { Appointment, CaseStatus, LegalCase } from './types'
 
 // แยก chunk ของฟอร์ม/รายละเอียด/เมนู (มีข้อมูลศาล ~115KB) ออกจาก JS ก้อนแรก
 const AppointmentSheet = lazy(() => import('./components/AppointmentSheet'))
@@ -25,6 +26,13 @@ const Drawer = lazy(() => import('./components/Drawer'))
 const SharedView = lazy(() => import('./components/SharedView'))
 const CasesView = lazy(() => import('./components/CasesView'))
 const DashboardView = lazy(() => import('./components/DashboardView'))
+const AdminUsersSheet = lazy(() => import('./components/AdminUsersSheet'))
+
+interface ToastState {
+  msg: string
+  actionLabel?: string
+  onAction?: () => void
+}
 
 type Tab = 'dashboard' | 'today' | 'cards' | 'cases' | 'search'
 
@@ -32,6 +40,10 @@ interface AppointmentPrefill {
   client_name: string
   court: string
   case_no: string
+  plaintiffs?: string[]
+  defendants?: string[]
+  petitioners?: string[]
+  objectors?: string[]
 }
 
 /** รองรับทั้งโหมดผู้เยี่ยมชม (ดูนัดอย่างเดียว) และผู้ที่เข้าสู่ระบบแล้ว */
@@ -59,9 +71,11 @@ function AppMain() {
   const profile = useAuth((s) => s.profile)
   const authReady = useAuth((s) => s.ready)
   const signOut = useAuth((s) => s.signOut)
-  const { signedIn, role, canEdit } = permissions({ session, profile })
+  const { signedIn, role, canEdit, isAdmin } = permissions({ session, profile })
   const displayName = profile?.full_name ?? session?.user.email ?? ''
   const [loginOpen, setLoginOpen] = useState(false)
+  const [queueOpen, setQueueOpen] = useState(false)
+  const [usersOpen, setUsersOpen] = useState(false)
   const {
     items,
     loaded,
@@ -72,6 +86,7 @@ function AppMain() {
     add,
     update,
     remove,
+    restoreItem,
     toggleDone,
     retrySync,
     cacheItems,
@@ -84,7 +99,9 @@ function AppMain() {
     addCase,
     updateCase,
     removeCase,
+    restoreCase,
     addNote,
+    retrySync: retryCases,
   } = useCases()
   const { staff, addStaff, removeStaff } = useStaff()
   const [selected, setSelected] = useState(todayStr())
@@ -98,9 +115,15 @@ function AppMain() {
   const [detail, setDetail] = useState<Appointment | null>(null)
   const [editing, setEditing] = useState<Appointment | null>(null)
   const [deleting, setDeleting] = useState<Appointment | null>(null)
-  const [toast, setToast] = useState('')
+  const [toast, setToast] = useState<ToastState | null>(null)
   const [prefill, setPrefill] = useState<AppointmentPrefill | null>(null)
   const [caseCreateTick, setCaseCreateTick] = useState(0)
+  const [openCaseId, setOpenCaseId] = useState<string | null>(null)
+  const [casePreset, setCasePreset] = useState<{
+    status: 'all' | CaseStatus
+    owner: string
+    tick: number
+  }>({ status: 'all', owner: '', tick: 0 })
   const [shared] = useState<string | null>(() => {
     const m = location.hash.match(/^#\/v\/(.+)$/)
     return m ? m[1] : null
@@ -115,10 +138,30 @@ function AppMain() {
   const toastTimer = useRef<number | null>(null)
   const lastFetchRef = useRef(0)
 
-  const showToast = (msg: string) => {
-    setToast(msg)
+  const showToast = (msg: string, opts?: { actionLabel?: string; onAction?: () => void }) => {
+    setToast({ msg, actionLabel: opts?.actionLabel, onAction: opts?.onAction })
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(''), 3500)
+    toastTimer.current = window.setTimeout(() => setToast(null), opts?.onAction ? 7000 : 3500)
+  }
+
+  const openCasesWithFilter = (status: 'all' | CaseStatus = 'all', owner = '') => {
+    setCasePreset((p) => ({ status, owner, tick: p.tick + 1 }))
+    setTab('cases')
+  }
+
+  // เปิดปฏิทินเดือนแล้วกระโดดไปเดือนของนัดล่วงหน้าถัดไป (ถ้ามี)
+  const openUpcomingCalendar = () => {
+    const t = todayStr()
+    const next = [...items]
+      .filter((a) => a.status !== 'cancelled' && a.status !== 'done' && a.date >= t)
+      .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))[0]
+    if (next) {
+      setSelected(next.date)
+      const [y, m] = next.date.split('-').map(Number)
+      setMonth({ y, m })
+    }
+    setWholeMonth(false)
+    setTab('cards')
   }
 
   const askNotify = async () => {
@@ -147,6 +190,10 @@ function AppMain() {
       client_name: caseClientName(c),
       court: c.court,
       case_no: formatCaseNumber(c),
+      plaintiffs: c.plaintiff_name.trim() ? [c.plaintiff_name.trim()] : [],
+      defendants: c.defendant_name.trim() ? [c.defendant_name.trim()] : [],
+      petitioners: [],
+      objectors: [],
     })
     setSheet(true)
   }
@@ -241,8 +288,8 @@ function AppMain() {
   useEffect(() => {
     if (up && granted && up.minsLeft >= 0 && up.minsLeft <= 30 && 'Notification' in window) {
       try {
-        new Notification(`อีก ${up.minsLeft} นาที: ${up.item.client_name}`, {
-          body: `${up.item.court} · งาน: ${up.item.owner}`,
+        new Notification(`อีก ${up.minsLeft} นาที: ${up.item.hearing_type || up.item.client_name}`, {
+          body: `${up.item.court} · ${up.item.client_name} · งาน: ${up.item.owner}`,
         })
       } catch {
         /* iOS ไม่อนุญาตจากตรงนี้ ปล่อยผ่าน */
@@ -315,7 +362,19 @@ function AppMain() {
     const out: Appointment[] = []
     for (const a of items) {
       if (
-        `${a.client_name} ${a.court} ${a.owner} ${a.case_no ?? ''} ${a.note ?? ''}`
+        [
+          a.client_name,
+          a.court,
+          a.owner,
+          a.case_no ?? '',
+          a.note ?? '',
+          a.hearing_type ?? '',
+          ...(a.plaintiffs ?? []),
+          ...(a.defendants ?? []),
+          ...(a.petitioners ?? []),
+          ...(a.objectors ?? []),
+        ]
+          .join(' ')
           .toLowerCase()
           .includes(needle)
       ) {
@@ -331,6 +390,31 @@ function AppMain() {
     }
     return sorted(out).slice(0, 50)
   }, [items, q, remoteResults])
+
+  // ค้นคดีในเครื่อง (เฉพาะผู้ที่ล็อกอินแล้ว — guest ดูได้แค่นัดหมาย)
+  const caseResults = useMemo(() => {
+    const s = q.trim().toLowerCase()
+    if (!s || !signedIn) return []
+    return cases
+      .filter((c) =>
+        [
+          formatCaseNumber(c),
+          c.case_number,
+          c.case_year,
+          c.category,
+          c.plaintiff_name,
+          c.defendant_name,
+          c.court,
+          c.responsible,
+          c.client_contact_name ?? '',
+          c.client_phone ?? '',
+        ]
+          .join(' ')
+          .toLowerCase()
+          .includes(s),
+      )
+      .slice(0, 20)
+  }, [cases, q, signedIn])
 
   const courtsInUse = useMemo(() => [...new Set(items.map((x) => x.court).filter(Boolean))], [items])
   const ownersInUse = useMemo(() => [...new Set(items.map((x) => x.owner).filter(Boolean))], [items])
@@ -419,7 +503,19 @@ function AppMain() {
               กำลังซิงก์…
             </span>
           )}
-          {loaded && !syncing && pending > 0 && !syncError && <span>· รอซิงก์ {pending}</span>}
+          {loaded && !syncing && pending > 0 && !syncError && (
+            <span className="inline-flex items-center">
+              ·
+              <button
+                type="button"
+                onClick={() => setQueueOpen(true)}
+                className="inline-flex min-h-[32px] items-center gap-0.5 px-1 font-semibold text-iosBlue"
+                aria-label={`ดูคิวรอซิงก์ ${pending} รายการ`}
+              >
+                รอซิงก์ {pending} · ดูคิว
+              </button>
+            </span>
+          )}
           {syncError && (
             <button onClick={retrySync} className="inline-flex min-h-[28px] items-center gap-1 font-semibold text-iosOrange">
               <Icon name="alertCircle" size={13} />
@@ -441,13 +537,24 @@ function AppMain() {
             </div>
             <div className="mt-1 text-[11px] text-[#6b1f17]/80">Supabase: {supabaseHost}</div>
             <div className="mt-1.5 leading-relaxed text-[#6b1f17]">{syncHint(syncError)}</div>
-            <button
-              onClick={retrySync}
-              className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#F1C8C2] bg-white px-3.5 text-[12px] font-bold text-iosRed"
-            >
-              <Icon name="refresh" size={13} />
-              ลองซิงก์ใหม่
-            </button>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                onClick={retrySync}
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#F1C8C2] bg-white px-3.5 text-[12px] font-bold text-iosRed"
+              >
+                <Icon name="refresh" size={13} />
+                ลองซิงก์ใหม่
+              </button>
+              {pending > 0 && signedIn && (
+                <button
+                  onClick={() => setQueueOpen(true)}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-[#F1C8C2] bg-white px-3.5 text-[12px] font-bold text-[#6b1f17]"
+                >
+                  <Icon name="info" size={13} />
+                  ดูคิวที่ค้าง ({pending})
+                </button>
+              )}
+            </div>
           </div>
         )}
         {(tab === 'today' || tab === 'cards') && (
@@ -489,8 +596,13 @@ function AppMain() {
               cases={cases}
               casesLoaded={casesLoaded}
               onGoToday={() => setTab('today')}
-              onGoCalendar={() => setTab('cards')}
-              onGoCases={() => setTab('cases')}
+              onGoCalendar={openUpcomingCalendar}
+              onGoCases={() => openCasesWithFilter('all')}
+              onGoCasesStatus={(status) => openCasesWithFilter(status)}
+              onGoAppointmentsOwner={(owner) => {
+                setOwnerFilter(owner)
+                setTab('today')
+              }}
               onAddAppointment={openNewAppointment}
               onAddCase={() => {
                 if (!requireEdit()) return
@@ -516,6 +628,20 @@ function AppMain() {
               onAddAppointmentForCase={openAppointmentForCase}
               onOpenAppointment={setDetail}
               openNewSignal={caseCreateTick}
+              openCaseId={openCaseId}
+              onOpenCaseHandled={() => setOpenCaseId(null)}
+              onCaseRemoved={(row) => {
+                showToast(`ลบคดี ${formatCaseNumber(row)} แล้ว`, {
+                  actionLabel: 'เลิกทำ',
+                  onAction: () => {
+                    void restoreCase(row)
+                    setToast(null)
+                    showToast(`กู้คืนคดี ${formatCaseNumber(row)} แล้ว`)
+                  },
+                })
+              }}
+              filterPreset={casePreset}
+              onFilterPresetApplied={() => setCasePreset({ status: 'all', owner: '', tick: 0 })}
               canEdit={canEdit}
               onRequireLogin={requireEdit}
             />
@@ -606,17 +732,60 @@ function AppMain() {
               <div className="px-1 text-[12px] text-muted">กำลังค้นหาเพิ่มเติม…</div>
             )}
             {q.trim() ? (
-              results.length > 0 ? (
+              results.length > 0 || caseResults.length > 0 ? (
                 <>
-                  <div className="px-1 text-[13px] font-semibold text-muted">พบ {results.length} รายการ</div>
-                  <Timeline items={results} showDate onOpen={setDetail} />
+                  <div className="px-1 text-[13px] font-semibold text-muted">
+                    พบ {results.length + caseResults.length} รายการ
+                    {caseResults.length > 0 ? ` · คดี ${caseResults.length}` : ''}
+                    {results.length > 0 ? ` · นัดหมาย ${results.length}` : ''}
+                  </div>
+                  {caseResults.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      <div className="px-1 text-[12px] font-bold text-iosBlue">คดีที่เกี่ยวข้อง</div>
+                      {caseResults.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() => {
+                            setTab('cases')
+                            setOpenCaseId(c.id)
+                          }}
+                          className="ios-card flex w-full flex-col gap-1.5 p-3.5 text-left transition-transform active:scale-[0.99]"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-[12px] font-bold text-iosBlue tabular-nums">
+                                {formatCaseNumber(c)}
+                              </div>
+                              <div className="mt-0.5 truncate text-[15px] font-bold">{caseClientName(c)}</div>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-[#EAF1F8] px-2.5 py-1 text-[11px] font-bold text-iosBlue">
+                              เปิดคดี
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[12px] text-muted">
+                            <Icon name="mapPin" size={13} className="shrink-0" />
+                            <span className="truncate">{c.court || 'ไม่ระบุศาล'}</span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {results.length > 0 && (
+                    <div className="flex flex-col gap-2">
+                      {caseResults.length > 0 && (
+                        <div className="px-1 text-[12px] font-bold text-iosBlue">นัดหมายที่เกี่ยวข้อง</div>
+                      )}
+                      <Timeline items={results} showDate onOpen={setDetail} />
+                    </div>
+                  )}
                 </>
               ) : (
                 <div className="ios-card flex flex-col items-center gap-2 px-6 py-10 text-center">
                   <div className="flex h-12 w-12 items-center justify-center rounded-full bg-iosBg text-muted">
                     <Icon name="search" size={22} />
                   </div>
-                  <div className="text-[15px] font-bold">ไม่พบนัดที่ค้นหา</div>
+                  <div className="text-[15px] font-bold">ไม่พบผลการค้นหา</div>
                   <div className="text-[13px] text-muted">ลองพิมพ์ชื่ออื่น หรือล้างคำค้น</div>
                   <button onClick={() => setQ('')} className="chip-btn mt-1">
                     ล้างคำค้น
@@ -694,8 +863,17 @@ function AppMain() {
             items={items}
             pinnedStaff={ownersInUse}
             canEdit={canEdit}
+            isAdmin={isAdmin}
             profileName={displayName || undefined}
             roleLabel={signedIn ? ROLE_LABEL[role] : undefined}
+            onOpenUsers={
+              isAdmin
+                ? () => {
+                    setDrawer(false)
+                    setUsersOpen(true)
+                  }
+                : undefined
+            }
             onLogin={!signedIn ? () => { setDrawer(false); setLoginOpen(true) } : undefined}
             onSignOut={
               signedIn
@@ -735,11 +913,19 @@ function AppMain() {
           item={deleting}
           onClose={() => setDeleting(null)}
           onConfirm={(id) => {
-            const name = items.find((x) => x.id === id)?.client_name ?? ''
+            const row = items.find((x) => x.id === id)
+            if (!row) return
             void remove(id)
             setDeleting(null)
             setDetail(null)
-            showToast(`ลบแล้ว: ${name} (กู้คืนไม่ได้)`)
+            showToast(`ลบนัด: ${row.client_name}`, {
+              actionLabel: 'เลิกทำ',
+              onAction: () => {
+                void restoreItem(row)
+                setToast(null)
+                showToast(`กู้คืนนัด ${row.client_name} แล้ว`)
+              },
+            })
           }}
         />
       )}
@@ -748,11 +934,37 @@ function AppMain() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[70] flex -translate-x-1/2 items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-[13px] font-semibold text-white shadow-lg"
+          className="fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[70] flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2 rounded-[18px] bg-ink py-1.5 pl-4 pr-2 text-[13px] font-semibold text-white shadow-lg"
         >
-          <Icon name="checkCircle" size={16} />
-          {toast}
+          <Icon name="checkCircle" size={16} className="shrink-0" />
+          <span className="min-w-0 py-1.5 leading-snug">{toast.msg}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={toast.onAction}
+              className="min-h-[44px] shrink-0 rounded-full bg-white/15 px-3.5 text-[13px] font-extrabold text-white transition-colors active:bg-white/25"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
         </div>
+      )}
+
+      {queueOpen && (
+        <SyncQueueSheet
+          open={queueOpen}
+          onClose={() => setQueueOpen(false)}
+          onRetry={() => {
+            retrySync()
+            retryCases()
+          }}
+        />
+      )}
+
+      {usersOpen && isAdmin && (
+        <Suspense fallback={<div className="fixed inset-0 z-[63] bg-black/30" />}>
+          <AdminUsersSheet onClose={() => setUsersOpen(false)} currentUserId={session?.user.id} />
+        </Suspense>
       )}
 
       {loginOpen && <LoginScreen onClose={() => setLoginOpen(false)} />}
@@ -831,7 +1043,7 @@ function OwnerFilter({
       value={value}
       onChange={(e) => onChange(e.target.value)}
       aria-label="กรองตามทนาย"
-      className={`min-h-[40px] max-w-[118px] rounded-full border px-3 text-[13px] font-semibold outline-none transition-colors ${
+      className={`min-h-[44px] max-w-[118px] rounded-full border px-3 text-[13px] font-semibold outline-none transition-colors ${
         value ? 'border-iosBlue bg-[#EAF1F8] text-iosBlue' : 'border-line bg-white text-ink'
       }`}
     >

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Upcoming } from '../hooks/useUpcoming'
 import type { Appointment } from '../types'
 import { appleMapsLink } from '../lib/share'
+import { thaiTimeLabel } from '../lib/thai'
 import { extractPhone } from '../lib/phone'
 import Icon from './Icon'
 
@@ -41,11 +42,13 @@ export default function UpcomingBanner({
   const { minsLeft } = up
   const urgent = minsLeft <= 15
   const span = (m: number) =>
-    m >= 120
-      ? `${Math.floor(m / 60)} ชม.${m % 60 ? ` ${m % 60} น.` : ''}`
-      : m >= 60
-        ? `1 ชม.${m > 60 ? ` ${m - 60} น.` : ''}`
-        : `${m} นาที`
+    m >= 1440
+      ? `${Math.floor(m / 1440)} วัน`
+      : m >= 120
+        ? `${Math.floor(m / 60)} ชม.${m % 60 ? ` ${m % 60} น.` : ''}`
+        : m >= 60
+          ? `1 ชม.${m > 60 ? ` ${m - 60} น.` : ''}`
+          : `${m} นาที`
   const label =
     minsLeft < 0
       ? `เริ่มไปแล้ว ${span(Math.abs(minsLeft))}`
@@ -85,7 +88,7 @@ export default function UpcomingBanner({
             {label} · {minsLeft < 0 ? 'เลยเวลาแล้ว' : 'นัดถัดไป'}
           </div>
           <div className="mt-0.5 text-[16px] font-bold leading-snug">
-            {item.start_time.replace(':', '.')} น. · {item.client_name}
+            {thaiTimeLabel(item.start_time)} · {item.hearing_type || item.client_name}
           </div>
           <div className="mt-0.5 flex items-center gap-1 text-[13px] text-muted">
             <Icon name="mapPin" size={13} className="shrink-0" />
@@ -103,7 +106,7 @@ export default function UpcomingBanner({
           {phone ? (
             <a
               href={`tel:${phone}`}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-[13px] font-semibold text-ink"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-[13px] font-semibold text-ink"
             >
               <Icon name="phone" size={14} />
               โทรศาล
@@ -113,7 +116,7 @@ export default function UpcomingBanner({
             href={appleMapsLink(mapsQuery)}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-[13px] font-semibold text-ink"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-line bg-white px-3.5 text-[13px] font-semibold text-ink"
           >
             <Icon name="navigation" size={14} />
             แผนที่ไปศาล

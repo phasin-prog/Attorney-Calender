@@ -59,9 +59,21 @@ export function thaiFullDate(date: string): string {
   return `วัน${dow}ที่ ${thaiDateLabel(date)}`
 }
 
-/** "09:30" -> "09.30 น." (24 ชม. แบบไทย) */
+/** "09:30" / "09:30:00" -> "09.30" (ไม่แสดงวินาที) */
+function dotTime(t: string): string {
+  const m = String(t ?? '').trim().match(/^(\d{1,2}):(\d{2})/)
+  if (!m) return String(t ?? '').replace(':', '.')
+  return `${m[1].padStart(2, '0')}.${m[2]}`
+}
+
+/** "09:30" / "09:30:00" -> "09.30 น." (24 ชม. แบบไทย — รองรับเวลาจาก Postgres ที่มีวินาที) */
 export function thaiTimeLabel(t: string): string {
-  return `${t.replace(':', '.')} น.`
+  return `${dotTime(t)} น.`
+}
+
+/** "09:30", "10:00" -> "09.30 – 10.00 น." (ตัดวินาทีทิ้งเสมอ) */
+export function thaiTimeRange(start: string, end: string): string {
+  return `${dotTime(start)} – ${dotTime(end)} น.`
 }
 
 /** "09:30" -> "9 โมงเช้า 30 นาที" | "13:00" -> "บ่ายโมง" */

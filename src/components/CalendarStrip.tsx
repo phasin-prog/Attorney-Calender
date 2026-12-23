@@ -50,7 +50,7 @@ export default function CalendarStrip({
       <div className="flex items-center justify-between px-0.5 pb-1">
         <button
           onClick={() => shift(-7)}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-muted transition-colors active:bg-iosBg"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors active:bg-iosBg"
           aria-label="สัปดาห์ก่อน"
         >
           <Icon name="chevronLeft" size={20} />
@@ -58,7 +58,7 @@ export default function CalendarStrip({
         <div className="text-[15px] font-bold">{monthLabel}</div>
         <button
           onClick={() => shift(7)}
-          className="flex h-10 w-10 items-center justify-center rounded-full text-muted transition-colors active:bg-iosBg"
+          className="flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors active:bg-iosBg"
           aria-label="สัปดาห์ถัดไป"
         >
           <Icon name="chevronRight" size={20} />

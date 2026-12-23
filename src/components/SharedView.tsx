@@ -2,9 +2,11 @@ import { useMemo, type ReactNode } from 'react'
 import { appleMapsLink, decodeShare, downloadICS, gcalLink } from '../lib/share'
 import { COURT_INFO } from '../data/courts'
 import { SIDE_LABEL, type Appointment } from '../types'
-import { thaiFullDate, thaiTimeLabel, thaiTimeWords } from '../lib/thai'
+import { thaiFullDate, thaiTimeRange, thaiTimeWords } from '../lib/thai'
+import { appointmentTitle } from '../lib/appointments'
 import { extractPhone } from '../lib/phone'
 import Icon from './Icon'
+import PartyLines from './PartyLines'
 
 /** หน้าเปิดจากลิงก์แชร์ #/v/xxxx — อ่านอย่างเดียว ไม่ต้อง login */
 export default function SharedView({ code }: { code: string }) {
@@ -35,6 +37,11 @@ export default function SharedView({ code }: { code: string }) {
     court: d.c,
     room: d.r || undefined,
     case_no: d.k || undefined,
+    hearing_type: d.h || undefined,
+    plaintiffs: d.pl ?? [],
+    defendants: d.df ?? [],
+    petitioners: d.pe ?? [],
+    objectors: d.ob ?? [],
     note: d.t || undefined,
     status: 'confirmed',
     created_at: '',
@@ -50,7 +57,9 @@ export default function SharedView({ code }: { code: string }) {
           <Icon name="share" size={14} />
           นัดหมายทนาย · แชร์ให้ดู
         </div>
-        <div className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-0.01em]">{d.n}</div>
+        <div className="mt-1.5 text-[24px] font-extrabold leading-tight tracking-[-0.01em]">
+          {appointmentTitle(a)}
+        </div>
         <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] font-bold">
           {d.sd ? (
             <span
@@ -67,18 +76,7 @@ export default function SharedView({ code }: { code: string }) {
           </span>
         </div>
         <dl className="mt-4 flex flex-col divide-y divide-line">
-          <ShareRow icon="calendar" label="วันนัด">
-            <span className="font-semibold">{thaiFullDate(d.d)}</span>
-          </ShareRow>
-          <ShareRow icon="clock" label="เวลา">
-            <span className="font-semibold tabular-nums">
-              {thaiTimeLabel(d.s)} – {thaiTimeLabel(d.e)}
-            </span>
-            <div className="mt-0.5 text-[13px] text-muted">
-              {thaiTimeWords(d.s)} ถึง {thaiTimeWords(d.e)}
-            </div>
-          </ShareRow>
-          <ShareRow icon="mapPin" label="สถานที่">
+          <ShareRow icon="mapPin" label="ศาล / สถานที่">
             <span className="font-semibold">
               {d.c}
               {d.r ? ` ${d.r}` : ''}
@@ -96,13 +94,28 @@ export default function SharedView({ code }: { code: string }) {
               </a>
             ) : null}
           </ShareRow>
-          {d.k ? (
-            <ShareRow icon="folder" label="เลขคดี">
-              <span className="font-semibold tabular-nums">{d.k}</span>
-            </ShareRow>
-          ) : null}
+          <ShareRow icon="calendar" label="วันที่">
+            <span className="font-semibold">{thaiFullDate(d.d)}</span>
+          </ShareRow>
+          <ShareRow icon="clock" label="เวลา">
+            <span className="font-semibold tabular-nums">
+              {thaiTimeRange(d.s, d.e)}
+            </span>
+            <div className="mt-0.5 text-[13px] text-muted">
+              {thaiTimeWords(d.s)} ถึง {thaiTimeWords(d.e)}
+            </div>
+          </ShareRow>
+          <ShareRow icon="folder" label="หมายเลขคดี">
+            <span className="font-semibold tabular-nums">{d.k || '—'}</span>
+          </ShareRow>
+          <ShareRow icon="users" label="ชื่อโจทก์ - จำเลย">
+            <PartyLines appt={a} />
+          </ShareRow>
+          <ShareRow icon="scale" label="นัดอะไร">
+            <span className="font-semibold">{d.h?.trim() || '—'}</span>
+          </ShareRow>
           {d.t ? (
-            <ShareRow icon="fileText" label="โน้ต">
+            <ShareRow icon="fileText" label="Note">
               <div className="whitespace-pre-wrap rounded-xl bg-iosBg p-3 text-[14px] leading-relaxed">{d.t}</div>
             </ShareRow>
           ) : null}

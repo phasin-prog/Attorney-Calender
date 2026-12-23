@@ -31,7 +31,16 @@ const uid = () =>
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(16).slice(2)}`
 
-type Op = { type: 'upsert'; row: LegalCase; v: number } | { type: 'delete'; v: number }
+type Op =
+  | { type: 'upsert'; row: LegalCase; v: number; at?: number }
+  | { type: 'delete'; v: number; at?: number; label?: string }
+
+export interface CaseQueueEntry {
+  id: string
+  kind: 'upsert' | 'delete'
+  title: string
+  at: number
+}
 
 function loadOutbox(): Record<string, Op> {
   try {
@@ -229,6 +238,23 @@ function enqueue(id: string, op: Op): void {
   scheduleFlush(30)
 }
 
+/** รายการคดีที่ยังรอซิงก์ในเครื่อง (สำหรับแผงคิวออฟไลน์) */
+export function getCaseQueue(): CaseQueueEntry[] {
+  return Object.entries(outbox)
+    .map(([id, op]) => ({
+      id,
+      kind: op.type,
+      title:
+        op.type === 'upsert'
+          ? `${op.row.category || 'คดี'} ${op.row.case_number || '-'}${
+              op.row.case_year ? `/${op.row.case_year}` : ''
+            }`
+          : (op.label ?? 'คดีที่ถูกลบ'),
+      at: op.at ?? op.v,
+    }))
+    .sort((a, b) => b.at - a.at)
+}
+
 interface State {
   cases: LegalCase[]
   loaded: boolean
@@ -239,7 +265,9 @@ interface State {
   addCase: (d: NewLegalCase) => Promise<LegalCase>
   updateCase: (id: string, patch: Partial<NewLegalCase>) => Promise<void>
   removeCase: (id: string) => Promise<void>
+  restoreCase: (row: LegalCase) => Promise<void>
   addNote: (caseId: string, content: string, authorName: string) => Promise<void>
+  retrySync: () => void
 }
 
 export const useCases = create<State>((set, get) => ({
@@ -302,7 +330,7 @@ export const useCases = create<State>((set, get) => ({
     const next = [row, ...get().cases]
     set({ cases: next })
     saveLocal(next)
-    if (supabase) enqueue(row.id, { type: 'upsert', row, v: ++opSeq })
+    if (supabase) enqueue(row.id, { type: 'upsert', row, v: ++opSeq, at: Date.now() })
     return row
   },
   updateCase: async (id, patch) => {
@@ -312,13 +340,33 @@ export const useCases = create<State>((set, get) => ({
     const next = get().cases.map((c) => (c.id === id ? updated : c))
     set({ cases: next })
     saveLocal(next)
-    if (supabase) enqueue(id, { type: 'upsert', row: updated, v: ++opSeq })
+    if (supabase) enqueue(id, { type: 'upsert', row: updated, v: ++opSeq, at: Date.now() })
   },
   removeCase: async (id) => {
+    const row = get().cases.find((c) => c.id === id)
     const next = get().cases.filter((c) => c.id !== id)
     set({ cases: next })
     saveLocal(next)
-    if (supabase) enqueue(id, { type: 'delete', v: ++opSeq })
+    if (supabase) {
+      enqueue(id, {
+        type: 'delete',
+        v: ++opSeq,
+        at: Date.now(),
+        label: row
+          ? `${row.category || 'คดี'} ${row.case_number || '-'}${row.case_year ? `/${row.case_year}` : ''}`
+          : undefined,
+      })
+    }
+  },
+  restoreCase: async (row) => {
+    const restored: LegalCase = { ...row, updated_at: new Date().toISOString() }
+    const exists = get().cases.some((c) => c.id === row.id)
+    const next = (exists ? get().cases.map((c) => (c.id === row.id ? restored : c)) : [restored, ...get().cases]).sort(
+      (a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''),
+    )
+    set({ cases: next })
+    saveLocal(next)
+    if (supabase) enqueue(row.id, { type: 'upsert', row: restored, v: ++opSeq, at: Date.now() })
   },
   addNote: async (caseId, content, authorName) => {
     const current = get().cases.find((c) => c.id === caseId)
@@ -338,8 +386,9 @@ export const useCases = create<State>((set, get) => ({
     const next = get().cases.map((c) => (c.id === caseId ? updated : c))
     set({ cases: next })
     saveLocal(next)
-    if (supabase) enqueue(caseId, { type: 'upsert', row: updated, v: ++opSeq })
+    if (supabase) enqueue(caseId, { type: 'upsert', row: updated, v: ++opSeq, at: Date.now() })
   },
+  retrySync: retryNow,
 }))
 
 type Channel = ReturnType<NonNullable<typeof supabase>['channel']>

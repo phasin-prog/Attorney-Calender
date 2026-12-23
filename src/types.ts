@@ -11,6 +11,7 @@ export const SIDE_LABEL: Record<Side, string> = {
 
 export interface Appointment {
   id: string
+  /** ชื่อหลักสำหรับแสดงในรายการสั้น/ค้นหา (derive จากรายชื่อคู่ความตามฝ่ายของเรา) */
   client_name: string
   date: string // yyyy-mm-dd (ค.ศ.)
   start_time: string // HH:mm
@@ -20,6 +21,16 @@ export interface Appointment {
   court: string
   room?: string
   case_no?: string
+  /** นัดอะไร เช่น นัดสืบพยาน / นัดฟังคำพิพากษา */
+  hearing_type?: string
+  /** ชื่อโจทก์ (ได้มากกว่า 1 คน) */
+  plaintiffs?: string[]
+  /** ชื่อจำเลย (ได้มากกว่า 1 คน) */
+  defendants?: string[]
+  /** ชื่อผู้ร้อง (ได้มากกว่า 1 คน) */
+  petitioners?: string[]
+  /** ชื่อผู้คัดค้าน (ได้มากกว่า 1 คน) */
+  objectors?: string[]
   note?: string
   status: Status
   created_at: string

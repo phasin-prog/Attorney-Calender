@@ -7,7 +7,8 @@ export interface Upcoming {
 }
 
 function toDate(a: Appointment): Date {
-  return new Date(`${a.date}T${a.start_time}:00`)
+  // กันกรณีเวลาเป็น "09:00:00" (Postgres time) — ใช้เฉพาะ ชม:นาที
+  return new Date(`${a.date}T${a.start_time.slice(0, 5)}:00`)
 }
 
 export function useUpcoming(items: Appointment[]): Upcoming | null {

@@ -1,4 +1,5 @@
 import type { Appointment, CaseCourtLevel, CaseOurRole, CaseStatus, LegalCase } from '../types'
+import { partyRows } from './appointments'
 
 export const CASE_STATUS_LABEL: Record<CaseStatus, string> = {
   active: 'ดำเนินอยู่',
@@ -40,9 +41,14 @@ export function linkedAppointments(c: LegalCase, appointments: Appointment[]): A
     const caseNo = (a.case_no ?? '').trim().toLowerCase()
     if (caseNo && (caseNo === formatted || caseNo === c.case_number.trim().toLowerCase())) return true
     if (!caseNo) {
-      const client = a.client_name.trim().toLowerCase()
-      if (plaintiff && client && (client === plaintiff || client.includes(plaintiff) || plaintiff.includes(client))) return true
-      if (defendant && client && (client === defendant || client.includes(defendant) || defendant.includes(client))) return true
+      const names = partyRows(a).flatMap((r) => r.names)
+      names.push(a.client_name)
+      for (const raw of names) {
+        const name = raw.trim().toLowerCase()
+        if (!name) continue
+        if (plaintiff && (name === plaintiff || name.includes(plaintiff) || plaintiff.includes(name))) return true
+        if (defendant && (name === defendant || name.includes(defendant) || defendant.includes(name))) return true
+      }
     }
     return false
   })

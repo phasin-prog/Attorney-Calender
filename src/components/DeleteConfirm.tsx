@@ -71,7 +71,7 @@ export default function DeleteConfirm({
             </div>
             <div className="mt-3 rounded-[14px] border border-line bg-[#F8F6F1] p-3.5 text-[14px]">
               <div className="font-bold">
-                {thaiTimeLabel(item.start_time)} · {item.client_name}
+                {thaiTimeLabel(item.start_time)} · {item.hearing_type || item.client_name}
               </div>
               <div className="mt-0.5 text-muted">
                 {thaiDateLabel(item.date)} · {item.court} · งาน: {item.owner}
@@ -91,11 +91,11 @@ export default function DeleteConfirm({
           <div className="rounded-[16px] border border-[#F1C8C2] bg-[#FDF1EF] p-4">
             <div className="flex items-start gap-2.5">
               <Icon name="alertTriangle" size={20} className="mt-0.5 shrink-0 text-iosRed" />
-              <div className="text-[18px] font-extrabold leading-snug text-iosRed">ยืนยันครั้งที่ 2 — ลบถาวร</div>
+              <div className="text-[18px] font-extrabold leading-snug text-iosRed">ยืนยันครั้งที่ 2</div>
             </div>
             <ul className="mt-3 flex flex-col gap-1.5 pl-7 text-[14px] font-medium text-[#6b1f17]">
               <li className="list-disc">นัดนี้จะหายจากทุกเครื่องทันที</li>
-              <li className="list-disc">กู้คืนไม่ได้</li>
+              <li className="list-disc">กด “เลิกทำ” ในแถบแจ้งเตือนเพื่อกู้คืนได้ภายในไม่กี่วินาที</li>
               <li className="list-disc">แจ้งผู้รับผิดชอบ ({item.owner}) ก่อนลบ</li>
             </ul>
             <button
@@ -123,7 +123,7 @@ export default function DeleteConfirm({
                 className="pointer-events-none absolute inset-y-0 left-0 bg-black/25"
                 style={{ width: `${Math.round(hold * 100)}%` }}
               />
-              <span className="relative">กดค้างเพื่อลบถาวร</span>
+              <span className="relative">กดค้างเพื่อลบนัดนี้</span>
             </button>
             <button
               onClick={() => {

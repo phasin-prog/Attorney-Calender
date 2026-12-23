@@ -9,7 +9,7 @@ import {
   linkedAppointments,
 } from '../lib/cases'
 import { extractPhone } from '../lib/phone'
-import { thaiDateLabel, thaiTimeLabel } from '../lib/thai'
+import { thaiDateLabel, thaiTimeLabel, thaiTimeRange } from '../lib/thai'
 import { todayStr } from '../store/useAppointments'
 import { useModal } from '../hooks/useModal'
 import {
@@ -45,6 +45,11 @@ interface Props {
   onAddAppointmentForCase?: (c: LegalCase) => void
   onOpenAppointment?: (a: Appointment) => void
   openNewSignal?: number
+  openCaseId?: string | null
+  onOpenCaseHandled?: () => void
+  onCaseRemoved?: (row: LegalCase) => void
+  filterPreset?: { status: 'all' | CaseStatus; owner: string; tick: number }
+  onFilterPresetApplied?: () => void
   canEdit?: boolean
   onRequireLogin?: () => void
 }
@@ -69,6 +74,11 @@ export default function CasesView({
   onAddAppointmentForCase,
   onOpenAppointment,
   openNewSignal = 0,
+  openCaseId = null,
+  onOpenCaseHandled,
+  onCaseRemoved,
+  filterPreset,
+  onFilterPresetApplied,
   canEdit = true,
   onRequireLogin,
 }: Props) {
@@ -79,6 +89,17 @@ export default function CasesView({
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<LegalCase | null>(null)
   const lastSignal = useRef(openNewSignal)
+  const lastPresetTick = useRef(0)
+
+  // รับตัวกรองที่ส่งมาจากแดชบอร์ด (สถานะคดี / ทนายผู้รับผิดชอบ) แล้วแจ้งให้เคลียร์ preset
+  // เพื่อไม่ให้ตัวกรองเก่าถูกนำมาใช้ซ้ำเมื่อสลับแท็บกลับมาหน้าคดีใหม่
+  useEffect(() => {
+    if (!filterPreset || filterPreset.tick <= 0 || filterPreset.tick === lastPresetTick.current) return
+    lastPresetTick.current = filterPreset.tick
+    setStatusFilter(filterPreset.status)
+    setOwnerFilter(filterPreset.owner)
+    onFilterPresetApplied?.()
+  }, [filterPreset, onFilterPresetApplied])
 
   useEffect(() => {
     if (openNewSignal !== lastSignal.current) {
@@ -91,6 +112,13 @@ export default function CasesView({
       setFormOpen(true)
     }
   }, [openNewSignal, canEdit, onRequireLogin])
+
+  useEffect(() => {
+    if (openCaseId && cases.some((c) => c.id === openCaseId)) {
+      setSelectedId(openCaseId)
+      onOpenCaseHandled?.()
+    }
+  }, [openCaseId, cases, onOpenCaseHandled])
 
   const selected = useMemo(() => cases.find((c) => c.id === selectedId) ?? null, [cases, selectedId])
 
@@ -196,7 +224,7 @@ export default function CasesView({
             type="button"
             onClick={() => setStatusFilter(key)}
             aria-pressed={statusFilter === key}
-            className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
+            className={`min-h-[44px] shrink-0 rounded-full border px-3.5 text-[13px] font-semibold transition-colors ${
               statusFilter === key
                 ? 'border-iosBlue bg-iosBlue text-white'
                 : 'border-line bg-white text-muted'
@@ -210,7 +238,7 @@ export default function CasesView({
             value={ownerFilter}
             onChange={(e) => setOwnerFilter(e.target.value)}
             aria-label="กรองตามทนายผู้รับผิดชอบ"
-            className={`min-h-[38px] shrink-0 rounded-full border px-3 text-[13px] font-semibold outline-none ${
+            className={`min-h-[44px] shrink-0 rounded-full border px-3 text-[13px] font-semibold outline-none ${
               ownerFilter ? 'border-iosBlue bg-[#EAF1F8] text-iosBlue' : 'border-line bg-white text-muted'
             }`}
           >
@@ -279,69 +307,77 @@ export default function CasesView({
                 key={c.id}
                 type="button"
                 onClick={() => setSelectedId(c.id)}
-                className="ios-card flex w-full flex-col gap-2 p-3.5 text-left transition-transform active:scale-[0.99]"
+                className="ios-card flex w-full flex-col gap-3 p-4 text-left transition-transform active:scale-[0.99]"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start justify-between gap-2.5">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5 text-[12px] font-bold text-iosBlue">
                       <Icon name="briefcase" size={13} />
                       <span className="tabular-nums">{formatCaseNumber(c)}</span>
                     </div>
-                    <div className="mt-0.5 text-[16px] font-bold leading-snug">
-                      {caseClientName(c)}
+                    <div className="mt-1 text-[16px] font-bold leading-snug tracking-[-0.005em]">
+                      {caseClientName(c) || 'ไม่ระบุคู่ความ'}
                     </div>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_STYLE[c.status]}`}>
+                  <span className={`mt-0.5 shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_STYLE[c.status]}`}>
                     {CASE_STATUS_LABEL[c.status]}
                   </span>
                 </div>
 
-                <div className="flex flex-col gap-1 text-[13px] text-muted">
-                  <div className="flex items-start gap-1.5">
-                    <Icon name="scale" size={14} className="mt-0.5 shrink-0" />
-                    <span className="line-clamp-2">
-                      โจทก์: {c.plaintiff_name} · จำเลย: {c.defendant_name}
+                <div className="flex flex-col gap-1.5 border-t border-line/80 pt-3">
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-[3px] w-[50px] shrink-0 text-[11px] font-bold leading-snug text-iosBlue">โจทก์</span>
+                    <span className="line-clamp-2 min-w-0 flex-1 text-[13.5px] font-medium leading-relaxed text-ink">
+                      {c.plaintiff_name || '—'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <Icon name="landmark" size={14} className="shrink-0" />
-                    <span className="line-clamp-1">{c.court || 'ไม่ระบุศาล'}</span>
+                  <div className="flex items-start gap-2.5">
+                    <span className="mt-[3px] w-[50px] shrink-0 text-[11px] font-bold leading-snug text-iosOrange">จำเลย</span>
+                    <span className="line-clamp-2 min-w-0 flex-1 text-[13.5px] font-medium leading-relaxed text-ink">
+                      {c.defendant_name || '—'}
+                    </span>
                   </div>
                 </div>
 
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12.5px] text-muted">
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <Icon name="landmark" size={13} className="shrink-0" />
+                    <span className="line-clamp-1">{c.court || 'ไม่ระบุศาล'}</span>
+                  </span>
+                  <span className="text-[11.5px] font-semibold text-muted/80">{COURT_LEVEL_LABEL[c.court_level]}</span>
+                </div>
+
                 {stageDef && (
-                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-iosBlue">
-                    <Icon name="scale" size={13} className="shrink-0" />
-                    <span className="truncate">
+                  <div className="flex items-start gap-1.5 text-[12px] font-semibold leading-snug text-iosBlue">
+                    <Icon name="scale" size={13} className="mt-0.5 shrink-0" />
+                    <span className="line-clamp-2">
                       {PROCEDURE_LABEL[c.procedure_type === 'criminal' ? 'criminal' : 'civil']} · ขั้น {stageIdx + 1}/{stageTotal}: {stageDef.label}
                     </span>
                   </div>
                 )}
-                <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-iosBg px-2.5 py-1 text-muted">
-                    <Icon name="user" size={11} />
+
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-t border-line/80 pt-2.5 text-[11.5px] font-semibold text-muted">
+                  <span className="inline-flex items-center gap-1">
+                    <Icon name="user" size={12} />
                     {c.responsible || 'ไม่ระบุทนาย'}
                   </span>
-                  <span className="rounded-full bg-iosBg px-2.5 py-1 text-muted">
-                    {COURT_LEVEL_LABEL[c.court_level]}
-                  </span>
                   {linked.length > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF1F8] px-2.5 py-1 text-iosBlue">
-                      <Icon name="calendar" size={11} />
+                    <span className="inline-flex items-center gap-1 font-bold text-iosBlue">
+                      <Icon name="calendar" size={12} />
                       {upcoming.length > 0
-                        ? `${upcoming[0].date === today ? 'วันนี้' : thaiDateLabel(upcoming[0].date, true)} ${upcoming[0].start_time.replace(':', '.')} น.`
+                        ? `${upcoming[0].date === today ? 'วันนี้' : thaiDateLabel(upcoming[0].date, true)} ${thaiTimeLabel(upcoming[0].start_time)}`
                         : `${linked.length} นัด`}
                     </span>
                   )}
                   {noteCount > 0 && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-iosBg px-2.5 py-1 text-muted">
-                      <Icon name="messageSquare" size={11} />
+                    <span className="inline-flex items-center gap-1">
+                      <Icon name="messageSquare" size={12} />
                       {noteCount} บันทึก
                     </span>
                   )}
                   {phone && (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-iosBg px-2.5 py-1 text-muted tabular-nums">
-                      <Icon name="phone" size={11} />
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Icon name="phone" size={12} />
                       {c.client_phone}
                     </span>
                   )}
@@ -381,9 +417,11 @@ export default function CasesView({
               alert('ไม่สามารถลบคดีที่มีนัดหมายเชื่อมโยงอยู่ได้ — ลบหรือแก้เลขนัดที่เชื่อมก่อน')
               return
             }
-            if (!window.confirm(`ลบคดี ${formatCaseNumber(selected)}? ข้อมูลจะหายจากทุกเครื่อง`)) return
-            await onRemoveCase(selected.id)
+            const removed = selected
+            if (!window.confirm(`ลบคดี ${formatCaseNumber(removed)}? ข้อมูลจะหายจากทุกเครื่อง`)) return
+            await onRemoveCase(removed.id)
             setSelectedId(null)
+            onCaseRemoved?.(removed)
           }}
           onAddAppointment={
             onAddAppointmentForCase && canEdit
@@ -568,7 +606,7 @@ function CaseDetailSheet({
                   >
                     <div className="min-w-0">
                       <div className="text-[13px] font-bold tabular-nums text-iosBlue">
-                        {thaiDateLabel(a.date, true)} · {thaiTimeLabel(a.start_time)}
+                        {thaiDateLabel(a.date, true)} · {thaiTimeRange(a.start_time, a.end_time)}
                       </div>
                       <div className="truncate text-[13px] text-muted">
                         {a.court}

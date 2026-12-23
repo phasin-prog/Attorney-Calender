@@ -3,6 +3,7 @@ import type { Appointment, NewAppointment } from '../types'
 import { supabase } from '../lib/supabase'
 import { useAuth } from './useAuth'
 import { describeError } from '../lib/errors'
+import { cleanNames } from '../lib/appointments'
 import { idbGet, idbSet } from '../lib/idb'
 
 const LS_KEY = 'lawyer-appts-v1'
@@ -77,9 +78,25 @@ const uid = () =>
 const byWhen = (a: Appointment, b: Appointment) =>
   (a.date + a.start_time).localeCompare(b.date + b.start_time)
 
+/** Postgres `time` ส่งกลับมาเป็น "09:00:00" — ตัดให้เหลือ "09:00" เพื่อใช้กับ input[type=time] และแสดงผล */
+const toHHmm = (t: unknown): string => {
+  const m = String(t ?? '').trim().match(/^(\d{1,2}):(\d{2})/)
+  return m ? `${m[1].padStart(2, '0')}:${m[2]}` : String(t ?? '').trim()
+}
+
 function normalize(r: Row): Appointment {
   const { deleted_at: _d, ...rest } = r
-  return { ...(rest as Appointment), side: r.side ?? '' }
+  return {
+    ...(rest as Appointment),
+    start_time: toHHmm(r.start_time),
+    end_time: toHHmm(r.end_time),
+    side: r.side ?? '',
+    hearing_type: r.hearing_type ?? '',
+    plaintiffs: cleanNames(r.plaintiffs),
+    defendants: cleanNames(r.defendants),
+    petitioners: cleanNames(r.petitioners),
+    objectors: cleanNames(r.objectors),
+  }
 }
 
 function dateDaysAgo(days: number): string {
@@ -92,8 +109,15 @@ function dateDaysAgo(days: number): string {
 /* ---------------- Outbox: เขียน/ลบในเครื่องทันที แล้วซิงก์เบื้องหลัง ---------------- */
 
 type OutboxOp =
-  | { type: 'upsert'; row: Appointment; v: number }
-  | { type: 'delete'; v: number }
+  | { type: 'upsert'; row: Appointment; v: number; at?: number }
+  | { type: 'delete'; v: number; at?: number; label?: string }
+
+export interface AppointmentQueueEntry {
+  id: string
+  kind: 'upsert' | 'delete'
+  title: string
+  at: number
+}
 
 function loadOutbox(): Record<string, OutboxOp> {
   try {
@@ -131,6 +155,8 @@ let fetchInFlight: Promise<void> | null = null
  * false = ยังไม่ได้รัน SQL ใหม่ → ทำงานแบบเดิม (full fetch + hard delete)
  */
 let hasSyncColumns: boolean | null = null
+/** ตรวจว่ามีคอลัมน์ hearing_type/plaintiffs/... หรือยัง (ถ้ายังไม่รัน schema.sql ซ้ำ จะยังซิงก์ได้) */
+let hasExtraColumns = true
 
 function saveOutbox(): void {
   try {
@@ -164,7 +190,14 @@ function isMissingColumn(error: unknown): boolean {
   return /column .*(updated_at|deleted_at).* does not exist/i.test(msg)
 }
 
-function toRow(row: Appointment) {
+function isMissingExtraColumn(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { code?: string; message?: string }
+  if (e.code !== '42703' && e.code !== 'PGRST204') return false
+  return /hearing_type|plaintiffs|defendants|petitioners|objectors/i.test(e.message ?? '')
+}
+
+function toRow(row: Appointment, includeExtra = true) {
   return {
     id: row.id,
     client_name: row.client_name,
@@ -176,9 +209,39 @@ function toRow(row: Appointment) {
     court: row.court,
     room: row.room ?? null,
     case_no: row.case_no ?? null,
+    ...(includeExtra
+      ? {
+          hearing_type: row.hearing_type ?? '',
+          plaintiffs: cleanNames(row.plaintiffs),
+          defendants: cleanNames(row.defendants),
+          petitioners: cleanNames(row.petitioners),
+          objectors: cleanNames(row.objectors),
+        }
+      : {}),
     note: row.note ?? null,
     status: row.status,
     created_at: row.created_at,
+  }
+}
+
+/** upsert โดยถ้ายังไม่มีคอลัมน์ใหม่ในฐานข้อมูล จะถอยไปส่งเฉพาะคอลัมน์เดิมอัตโนมัติ */
+async function upsertRow(
+  client: NonNullable<typeof supabase>,
+  row: Appointment,
+  withDeletedAt: boolean,
+) {
+  for (;;) {
+    const payload = {
+      ...toRow(row, hasExtraColumns),
+      ...(withDeletedAt ? { deleted_at: null } : {}),
+    }
+    const res = await withTimeout(client.from('appointments').upsert(payload))
+    if (!res.error) return res
+    if (hasExtraColumns && isMissingExtraColumn(res.error)) {
+      hasExtraColumns = false
+      continue
+    }
+    return res
   }
 }
 
@@ -317,14 +380,12 @@ async function sendOp(client: NonNullable<typeof supabase>, id: string, op: Outb
     return
   }
   if (hasSyncColumns !== false) {
-    const res = await withTimeout(
-      client.from('appointments').upsert({ ...toRow(op.row), deleted_at: null }),
-    )
+    const res = await upsertRow(client, op.row, true)
     if (!res.error) return
     if (!isMissingColumn(res.error)) throw res.error
     hasSyncColumns = false
   }
-  const res = await withTimeout(client.from('appointments').upsert(toRow(op.row)))
+  const res = await upsertRow(client, op.row, false)
   if (res.error) throw res.error
 }
 
@@ -389,6 +450,21 @@ function enqueue(id: string, op: OutboxOp): void {
   scheduleFlush(30)
 }
 
+/** รายการที่ยังรอซิงก์ในเครื่อง (สำหรับแผงคิวออฟไลน์) — อ่านจาก outbox ล่าสุด */
+export function getAppointmentQueue(): AppointmentQueueEntry[] {
+  return Object.entries(outbox)
+    .map(([id, op]) => ({
+      id,
+      kind: op.type,
+      title:
+        op.type === 'upsert'
+          ? `${op.row.hearing_type ? `${op.row.hearing_type} · ` : ''}${op.row.client_name} · ${op.row.date} ${op.row.start_time}`
+          : (op.label ?? 'นัดหมายที่ถูกลบ'),
+      at: op.at ?? op.v,
+    }))
+    .sort((a, b) => b.at - a.at)
+}
+
 interface State {
   items: Appointment[]
   loaded: boolean
@@ -399,6 +475,7 @@ interface State {
   add: (d: NewAppointment) => Promise<Appointment>
   update: (id: string, d: NewAppointment) => Promise<void>
   remove: (id: string) => Promise<void>
+  restoreItem: (row: Appointment) => Promise<void>
   toggleDone: (id: string) => Promise<void>
   retrySync: () => void
   /** เก็บนัดที่ได้จากผลค้นฝั่งเซิร์ฟเวอร์ (เก่ากว่า 180 วัน) เข้าแคชในเครื่อง */
@@ -406,7 +483,7 @@ interface State {
 }
 
 export const useAppointments = create<State>((set, get) => ({
-  items: initialSnapshot.items,
+  items: initialSnapshot.items.map((r) => normalize(r as Row)),
   loaded: false,
   pending: Object.keys(outbox).length,
   syncing: false,
@@ -453,7 +530,7 @@ export const useAppointments = create<State>((set, get) => ({
     const next = [...get().items, row].sort(byWhen)
     set({ items: next })
     persistItems(next)
-    if (supabase) enqueue(row.id, { type: 'upsert', row, v: ++opSeq })
+    if (supabase) enqueue(row.id, { type: 'upsert', row, v: ++opSeq, at: Date.now() })
     return row
   },
   update: async (id, d) => {
@@ -464,13 +541,30 @@ export const useAppointments = create<State>((set, get) => ({
       .sort(byWhen)
     set({ items: next })
     persistItems(next)
-    if (supabase && updated) enqueue(id, { type: 'upsert', row: updated, v: ++opSeq })
+    if (supabase && updated) enqueue(id, { type: 'upsert', row: updated, v: ++opSeq, at: Date.now() })
   },
   remove: async (id) => {
+    const row = get().items.find((x) => x.id === id)
     const next = get().items.filter((x) => x.id !== id)
     set({ items: next })
     persistItems(next)
-    if (supabase) enqueue(id, { type: 'delete', v: ++opSeq })
+    if (supabase) {
+      enqueue(id, {
+        type: 'delete',
+        v: ++opSeq,
+        at: Date.now(),
+        label: row ? `${row.client_name} · ${row.date} ${row.start_time}` : undefined,
+      })
+    }
+  },
+  restoreItem: async (row) => {
+    const exists = get().items.some((x) => x.id === row.id)
+    const next = (exists ? get().items.map((x) => (x.id === row.id ? row : x)) : [...get().items, row]).sort(
+      byWhen,
+    )
+    set({ items: next })
+    persistItems(next)
+    if (supabase) enqueue(row.id, { type: 'upsert', row, v: ++opSeq, at: Date.now() })
   },
   toggleDone: async (id) => {
     const next: Appointment[] = get()
@@ -481,7 +575,7 @@ export const useAppointments = create<State>((set, get) => ({
     set({ items: next })
     persistItems(next)
     const row = next.find((x) => x.id === id)
-    if (supabase && row) enqueue(id, { type: 'upsert', row, v: ++opSeq })
+    if (supabase && row) enqueue(id, { type: 'upsert', row, v: ++opSeq, at: Date.now() })
   },
   retrySync: retryNow,
   cacheItems: (rows) => {

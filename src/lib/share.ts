@@ -1,11 +1,12 @@
-import { SIDE_LABEL, type Appointment, type Side } from '../types'
-import { thaiDateLabel, thaiFullDate, thaiTimeLabel } from './thai'
+import type { Appointment, Side } from '../types'
+import { thaiDateLabel, thaiFullDate, thaiTimeRange } from './thai'
+import { partySummary } from './appointments'
 
 const pad = (s: string) => s.padStart(2, '0')
 
 function toStamp(date: string, time: string): string {
   const [y, m, d] = date.split('-')
-  const [h, mi] = time.split(':')
+  const [h, mi] = time.slice(0, 5).split(':')
   return `${y}${pad(m)}${pad(d)}T${pad(h)}${pad(mi)}00`
 }
 
@@ -14,15 +15,18 @@ function escapeICS(text: string): string {
 }
 
 function eventBody(a: Appointment): { summary: string; desc: string } {
-  const side = a.side ? ` (ฝ่าย${SIDE_LABEL[a.side]})` : ''
-  const summary = `นัดทนาย: ${a.client_name}${side} @ ${a.court}`
+  const parties = partySummary(a)
+  const hearing = a.hearing_type?.trim()
+  const summary = `นัดทนาย: ${hearing || a.client_name} @ ${a.court}`
   const desc = [
-    `ลูกความ: ${a.client_name}`,
-    a.side ? `ฝ่ายเรา: ${SIDE_LABEL[a.side]}` : '',
+    `ศาล: ${a.court}${a.room ? ` ${a.room}` : ''}`,
+    `วันที่: ${thaiFullDate(a.date)}`,
+    `เวลา: ${thaiTimeRange(a.start_time, a.end_time)}`,
+    a.case_no ? `เลขคดี: ${a.case_no}` : '',
+    parties ? `คู่ความ: ${parties}` : '',
+    hearing ? `นัดอะไร: ${hearing}` : '',
+    a.note ? `Note: ${a.note}` : '',
     `งานของ: ${a.owner}`,
-    a.room ? `ห้อง/บัลลังก์: ${a.room}` : '',
-    a.case_no ? `คดี: ${a.case_no}` : '',
-    a.note ? `โน้ต: ${a.note}` : '',
   ]
     .filter(Boolean)
     .join('\n')
@@ -75,7 +79,7 @@ function download(filename: string, content: string): void {
 }
 
 export function downloadICS(a: Appointment): void {
-  download(`นัด-${a.date}-${a.start_time.replace(':', '')}.ics`, buildICS(a))
+  download(`นัด-${a.date}-${a.start_time.slice(0, 5).replace(':', '')}.ics`, buildICS(a))
 }
 
 export function downloadAllICS(list: Appointment[]): void {
@@ -100,13 +104,17 @@ export function appleMapsLink(court: string): string {
 }
 
 export function lineShareText(a: Appointment): string {
+  const parties = partySummary(a, '\n')
   return [
-    `นัดทนาย ${thaiDateLabel(a.date)} ${thaiTimeLabel(a.start_time)}–${thaiTimeLabel(a.end_time)}`,
-    `ลูกความ: ${a.client_name}${a.side ? ` (ฝ่าย${SIDE_LABEL[a.side]})` : ''}`,
-    `สถานที่: ${a.court}${a.room ? ` ${a.room}` : ''}`,
+    'นัดทนาย',
+    `ศาล: ${a.court}${a.room ? ` ${a.room}` : ''}`,
+    `วันที่: ${thaiDateLabel(a.date)}`,
+    `เวลา: ${thaiTimeRange(a.start_time, a.end_time)}`,
+    a.case_no ? `เลขคดี: ${a.case_no}` : '',
+    parties,
+    a.hearing_type?.trim() ? `นัดอะไร: ${a.hearing_type.trim()}` : '',
+    a.note ? `Note: ${a.note}` : '',
     `งานของ: ${a.owner}`,
-    a.case_no ? `คดี: ${a.case_no}` : '',
-    a.note ? `โน้ต: ${a.note}` : '',
   ]
     .filter(Boolean)
     .join('\n')
@@ -129,7 +137,7 @@ export async function shareAppointment(a: Appointment): Promise<void> {
 /* ---------- แชร์นัดด้วยลิงก์ / ฝังเว็บ (ไม่ต้องใช้ server) ---------- */
 
 export interface SharedData {
-  n: string // ชื่อลูกความ
+  n: string // ชื่อลูกความ (ชื่อหลัก)
   d: string // วันที่
   s: string // เริ่ม
   e: string // จบ
@@ -139,6 +147,11 @@ export interface SharedData {
   r: string // ห้อง
   k: string // เลขคดี
   t: string // โน้ต
+  h?: string // นัดอะไร
+  pl?: string[] // โจทก์
+  df?: string[] // จำเลย
+  pe?: string[] // ผู้ร้อง
+  ob?: string[] // ผู้คัดค้าน
 }
 
 /** แพ็กนัด 1 รายการเป็น base64url ใส่ในลิงก์ได้เลย */
@@ -146,14 +159,19 @@ export function encodeShare(a: Appointment): string {
   const payload: SharedData = {
     n: a.client_name,
     d: a.date,
-    s: a.start_time,
-    e: a.end_time,
+    s: a.start_time.slice(0, 5),
+    e: a.end_time.slice(0, 5),
     sd: a.side,
     o: a.owner,
     c: a.court,
     r: a.room ?? '',
     k: a.case_no ?? '',
     t: a.note ?? '',
+    h: a.hearing_type ?? '',
+    pl: a.plaintiffs ?? [],
+    df: a.defendants ?? [],
+    pe: a.petitioners ?? [],
+    ob: a.objectors ?? [],
   }
   const bytes = new TextEncoder().encode(JSON.stringify(payload))
   let bin = ''

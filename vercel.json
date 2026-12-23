@@ -4,6 +4,6 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/__clerk/:path*", "destination": "/api/__clerk/:path*" }
+    { "source": "/__clerk/:path*", "destination": "/api/clerk-proxy?__clerk_path=:path*" }
   ]
 }

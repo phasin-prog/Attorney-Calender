@@ -1,5 +1,13 @@
 # ตั้งค่า Clerk Login คู่กับ Supabase (สำหรับแอป Vite)
 
+> **Production บน `*.vercel.app` (เช่น `calender-pi-ten.vercel.app`)**
+> - Clerk ใช้ app-origin proxy `https://calender-pi-ten.vercel.app/__clerk` (ไม่ต้องตั้ง DNS สำหรับ `vercel.app`)
+> - แอปตั้ง `proxyUrl` เป็น `/__clerk` อัตโนมัติเมื่อ host ลงท้าย `.vercel.app` และใช้ `pk_live_...`
+> - ต้องตั้ง Vercel Production env: `VITE_CLERK_PUBLISHABLE_KEY=pk_live_...` และ `CLERK_SECRET_KEY=sk_live_...` (secret เป็น server-side เท่านั้น)
+> - Vercel Function `api/clerk-proxy.ts` + rewrite ใน `vercel.json` ทำหน้าที่ proxy `/__clerk/*` → `https://frontend-api.clerk.dev/*` (รวมถึง JWKS `/__clerk/.well-known/jwks.json`)
+> - บน `vercel.app` อีเมลยืนยัน/รีเซ็ตรหัสผ่านจะใช้โครงสร้างอีเมลร่วม `accounts.dev`; ถ้าต้องการอีเมลแบรนด์เอง/Link auth/invitations ควรใช้ custom domain
+> - SDK: `@clerk/react` เวอร์ชันล่าสุด (รองรับ Core 3 / Vercel auto-proxy)
+
 แอปนี้รองรับล็อกอิน 2 ทาง:
 1. **Supabase Auth** (อีเมล/รหัสผ่านในหน้าต่างของแอป)
 2. **Clerk Login** (แสดงปุ่มเมื่อตั้งค่า `VITE_CLERK_PUBLISHABLE_KEY`)

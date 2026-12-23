@@ -1,7 +1,5 @@
 import type { Appointment, CaseCourtLevel, CaseOurRole, CaseStatus, LegalCase } from '../types'
 
-export const CASE_CATEGORIES = ['พ.', 'ผบ.', 'อ.', 'ร.', 'ยช.', 'ป.', 'อป.', 'อื่น ๆ'] as const
-
 export const CASE_STATUS_LABEL: Record<CaseStatus, string> = {
   active: 'ดำเนินอยู่',
   pending: 'รอพิจารณา',

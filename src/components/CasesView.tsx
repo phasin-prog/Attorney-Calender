@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { COURTS } from '../data/courts'
 import {
-  CASE_CATEGORIES,
   CASE_STATUS_LABEL,
   COURT_LEVEL_LABEL,
   OUR_ROLE_LABEL,
@@ -21,6 +20,7 @@ import type {
   NewLegalCase,
 } from '../types'
 import Icon from './Icon'
+import CaseCategoryPicker from './CaseCategoryPicker'
 
 interface Props {
   cases: LegalCase[]
@@ -626,7 +626,9 @@ function CaseFormSheet({
   const [notes, setNotes] = useState(initial?.notes ?? '')
   const [saving, setSaving] = useState(false)
 
-  const valid = Boolean(caseNumber.trim() && plaintiff.trim() && defendant.trim() && court.trim() && responsible.trim())
+  const valid = Boolean(
+    category.trim() && caseNumber.trim() && plaintiff.trim() && defendant.trim() && court.trim() && responsible.trim(),
+  )
   const years = Array.from({ length: 8 }, (_, i) => currentBE - 2 + i)
 
   const submit = async (e: React.FormEvent) => {
@@ -670,21 +672,11 @@ function CaseFormSheet({
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pb-3 pt-1">
             <div>
-              <FieldLabel>ประเภทคดี</FieldLabel>
-              <div className="flex flex-wrap gap-2">
-                {CASE_CATEGORIES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={category === c}
-                    onClick={() => setCategory(c)}
-                    className={`min-h-[42px] rounded-full px-4 text-[14px] font-semibold transition-colors ${
-                      category === c ? 'bg-ink text-white' : 'border border-line bg-[#F8F6F1] text-ink'
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
+              <FieldLabel htmlFor="case-category">ประเภทคดี (เลือกจากรายการ หรือพิมพ์เอง) *</FieldLabel>
+              <CaseCategoryPicker id="case-category" value={category} onChange={setCategory} />
+              <div className="mt-1 text-[11px] leading-relaxed text-muted">
+                อักษรย่อตามประกาศสำนักศาลยุติธรรม พ.ศ. ๒๕๖๑ (ถึงฉบับที่ ๕ พ.ศ. ๒๕๖๗) · คดีที่ยื่นผ่านระบบ e-Filing
+                ให้เติม E ท้ายอักษรย่อ และคดีผู้บริโภคออนไลน์เติม EC
               </div>
             </div>
 
@@ -876,7 +868,7 @@ function CaseFormSheet({
 
           <div className="border-t border-line bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
             {!valid && (
-              <div className="mb-2 text-[12px] text-muted">กรอกเลขคดี ศาล ชื่อโจทก์ จำเลย และทนายผู้รับผิดชอบ</div>
+              <div className="mb-2 text-[12px] text-muted">กรอกประเภทคดี เลขคดี ศาล ชื่อโจทก์ จำเลย และทนายผู้รับผิดชอบ</div>
             )}
             <button
               type="submit"

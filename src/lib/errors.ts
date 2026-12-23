@@ -26,7 +26,7 @@ export function syncHint(error: string): string {
     return 'Clerk ถูก Supabase ปฏิเสธ: ตรวจสอบ (1) Clerk JWT Template ชื่อ "supabase" มี claims role + email (2) Supabase → Authentication → Third-party auth providers → Clerk ใส่ domain แล้ว หรือลองล็อกอินด้วยแท็บ "อีเมล / รหัสผ่าน" ของ Supabase Auth'
   }
   if (/permission denied for table|permission denied for relation/i.test(s)) {
-    return 'คำขอถูกส่งในฐานะ role anon (ไม่มีสิทธิ์เขียน): สาเหตุพบบ่อยคือ Clerk JWT ยังไม่มี claim role="authenticated" — สร้าง Clerk JWT Template ชื่อ "supabase" claims {"role":"authenticated","email":"{{user.primary_email_address}}"} แล้วออกจากระบบ/เข้าสู่ระบบใหม่'
+    return 'คำขอถูกส่งในฐานะ role anon: ให้รัน supabase/auth_roles.sql เวอร์ชันล่าสุดซ้ำ (grant สิทธิ์ + policy ให้ role anon ที่ต้องผ่าน is_office_member) และควรตั้ง Clerk JWT Template ชื่อ "supabase" claims {"role":"authenticated","email":"{{user.primary_email_address}}"} แล้วออกจากระบบ/เข้าสู่ระบบใหม่'
   }
   if (/row-level security|42501|permission denied|policy/i.test(s)) {
     return 'ถูก RLS บล็อก: ตรวจว่า Clerk JWT มี claim role="authenticated" + email (JWT Template ชื่อ supabase) หรือรัน supabase/auth_roles.sql เวอร์ชันล่าสุดซ้ำ และตรวจ user_profiles ของบัญชีนี้เป็น admin/staff และ is_active = true'

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Appointment, NewAppointment } from '../types'
 import { supabase } from '../lib/supabase'
+import { useAuth } from './useAuth'
 import { describeError } from '../lib/errors'
 import { idbGet, idbSet } from '../lib/idb'
 
@@ -292,7 +293,8 @@ async function syncFetch(client: NonNullable<typeof supabase>): Promise<void> {
 }
 
 function scheduleFlush(delay: number): void {
-  if (!supabase || flushing || retryTimer !== null) return
+  if (!supabase || !useAuth.getState().session) return
+  if (flushing || retryTimer !== null) return
   retryTimer = setTimeout(() => {
     retryTimer = null
     void flush()
@@ -327,7 +329,8 @@ async function sendOp(client: NonNullable<typeof supabase>, id: string, op: Outb
 }
 
 async function flush(): Promise<void> {
-  if (!supabase || flushing) return
+  // ผู้เยี่ยมชม (ยังไม่ล็อกอิน Supabase Auth) ห้ามส่ง outbox — รอซิงก์หลังล็อกอิน
+  if (!supabase || !useAuth.getState().session || flushing) return
   const client = supabase
   flushing = true
   useAppointments.setState({ syncing: true })
@@ -367,6 +370,10 @@ async function flush(): Promise<void> {
 
 function retryNow(): void {
   if (!supabase) return
+  if (!useAuth.getState().session) {
+    useAppointments.setState({ syncError: null })
+    return
+  }
   retryDelay = RETRY_MIN_MS
   if (retryTimer !== null) {
     clearTimeout(retryTimer)

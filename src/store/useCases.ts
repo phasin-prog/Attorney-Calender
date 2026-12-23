@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { CaseNoteEntry, LegalCase, NewLegalCase } from '../types'
 import { supabase } from '../lib/supabase'
+import { useAuth } from './useAuth'
 import { describeError } from '../lib/errors'
 
 const LS_KEY = 'lawyer-cases-v1'
@@ -129,7 +130,8 @@ function mergeCloud(current: LegalCase[], rows: LegalCase[]): LegalCase[] {
 }
 
 function scheduleFlush(delay: number): void {
-  if (!supabase || flushing || retryTimer !== null) return
+  if (!supabase || !useAuth.getState().session) return
+  if (flushing || retryTimer !== null) return
   retryTimer = setTimeout(() => {
     retryTimer = null
     void flush()
@@ -137,7 +139,7 @@ function scheduleFlush(delay: number): void {
 }
 
 async function flush(): Promise<void> {
-  if (!supabase || flushing) return
+  if (!supabase || !useAuth.getState().session || flushing) return
   const client = supabase
   flushing = true
   useCases.setState({ syncing: true })
@@ -185,6 +187,10 @@ async function flush(): Promise<void> {
 
 function retryNow(): void {
   if (!supabase) return
+  if (!useAuth.getState().session) {
+    useCases.setState({ error: null })
+    return
+  }
   retryDelay = 1500
   if (retryTimer !== null) {
     clearTimeout(retryTimer)

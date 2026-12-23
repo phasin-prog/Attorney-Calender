@@ -26,7 +26,7 @@ export function syncHint(error: string): string {
     return 'เซสชันล็อกอินหมดอายุหรือไม่ถูกต้อง: ออกจากระบบแล้วเข้าสู่ระบบใหม่ด้วย Supabase Auth (อีเมล/รหัสผ่าน)'
   }
   if (/permission denied for table|permission denied for relation/i.test(s)) {
-    return 'บัญชีนี้ไม่มีสิทธิ์เขียนตาราง: ตรวจว่าได้ล็อกอินด้วย Supabase Auth และรัน supabase/auth_roles.sql เวอร์ชันล่าสุดแล้ว'
+    return 'ยังไม่ได้เข้าสู่ระบบหรือบัญชีไม่มีสิทธิ์เขียน: กด "เข้าสู่ระบบ" ด้วยอีเมล/รหัสผ่านของ Supabase Auth (ไม่ใช่ Clerk แล้ว) และตรวจว่า user_profiles ของบัญชีเป็น admin/staff + is_active = true'
   }
   if (/row-level security|42501|permission denied|policy/i.test(s)) {
     return 'ถูก RLS บล็อก: รัน supabase/auth_roles.sql เวอร์ชันล่าสุด และตรวจว่า user_profiles ของบัญชีนี้เป็น admin/staff และ is_active = true แล้วออกจากระบบ/เข้าสู่ระบบใหม่'

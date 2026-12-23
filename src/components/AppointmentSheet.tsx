@@ -16,6 +16,7 @@ interface Props {
   courtsInUse: string[]
   allItems: Appointment[]
   cases?: LegalCase[]
+  casesLoaded?: boolean
   prefill?: { client_name: string; court: string; case_no: string } | null
   onClose: () => void
   onSave: (d: NewAppointment) => Promise<void>
@@ -50,10 +51,15 @@ export default function AppointmentSheet({
   courtsInUse,
   allItems,
   cases = [],
+  casesLoaded = true,
   prefill = null,
   onClose,
   onSave,
 }: Props) {
+  const [step, setStep] = useState<'choose' | 'form'>(initial || prefill ? 'form' : 'choose')
+  const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null)
+  const [manualEntry, setManualEntry] = useState(false)
+  const [caseQuery, setCaseQuery] = useState('')
   const [client, setClient] = useState('')
   const [side, setSide] = useState<Side>('')
   const [day, setDay] = useState(date)
@@ -71,7 +77,9 @@ export default function AppointmentSheet({
   const [clashAck, setClashAck] = useState(false)
   const courtBoxRef = useRef<HTMLDivElement>(null)
 
-  const dirty = initial
+  const dirty = step === 'choose'
+    ? false
+    : initial
     ? client !== initial.client_name ||
       side !== initial.side ||
       day !== initial.date ||
@@ -94,7 +102,15 @@ export default function AppointmentSheet({
   // reset ฟอร์มเฉพาะตอนเปิด/เปลี่ยนรายการที่แก้ — ห้ามผูกกับ staff ไม่งั้นเพิ่มทนายแล้วข้อมูลที่พิมพ์ไว้หาย
   useEffect(() => {
     if (!open) return
+    setCaseQuery('')
+    setNewLawyer('')
+    setCourtOpen(false)
+    setCourtActive(0)
+    setClashAck(false)
     if (initial) {
+      setStep('form')
+      setSelectedCaseId(null)
+      setManualEntry(false)
       setClient(initial.client_name)
       setSide(initial.side)
       setDay(initial.date)
@@ -109,14 +125,33 @@ export default function AppointmentSheet({
       setDay(date)
       const remembered = loadLastOwner()
       setOwner(remembered && staff.includes(remembered) ? remembered : '')
-      setSide('')
       if (prefill) {
+        const match = cases.find(
+          (c) =>
+            formatCaseNumber(c) === prefill.case_no ||
+            caseClientName(c) === prefill.client_name,
+        )
+        setStep('form')
+        setSelectedCaseId(match?.id ?? null)
+        setManualEntry(!match)
+        setSide(
+          match?.our_role === 'defendant_lawyer'
+            ? 'defendant'
+            : match?.our_role === 'plaintiff_lawyer'
+              ? 'plaintiff'
+              : '',
+        )
         setClient(prefill.client_name)
         setCourt(prefill.court)
         setCaseNo(prefill.case_no)
         setRoom('')
         setNote('')
       } else {
+        // เพิ่มนัดใหม่: ต้องเลือกคดีจากฐานข้อมูลก่อน (หรือกดพิมพ์เองถ้าไม่มีคดี)
+        setStep('choose')
+        setSelectedCaseId(null)
+        setManualEntry(false)
+        setSide('')
         setClient('')
         setCourt('')
         setRoom('')
@@ -124,12 +159,59 @@ export default function AppointmentSheet({
         setNote('')
       }
     }
-    setNewLawyer('')
-    setCourtOpen(false)
-    setCourtActive(0)
-    setClashAck(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initial, date])
+
+  const filteredCases = useMemo(() => {
+    const q = caseQuery.trim().toLowerCase()
+    if (!q) return cases
+    return cases.filter((c) =>
+      [
+        formatCaseNumber(c),
+        c.case_number,
+        c.case_year,
+        c.category,
+        c.plaintiff_name,
+        c.defendant_name,
+        c.court,
+        c.responsible,
+        c.client_contact_name ?? '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q),
+    )
+  }, [cases, caseQuery])
+
+  const selectedCase = selectedCaseId ? cases.find((c) => c.id === selectedCaseId) ?? null : null
+
+  const applyCase = (c: LegalCase) => {
+    setSelectedCaseId(c.id)
+    setManualEntry(false)
+    setClient(caseClientName(c))
+    setCourt(c.court)
+    setCaseNo(formatCaseNumber(c))
+    setSide(
+      c.our_role === 'defendant_lawyer'
+        ? 'defendant'
+        : c.our_role === 'plaintiff_lawyer'
+          ? 'plaintiff'
+          : '',
+    )
+    setCourtOpen(false)
+    setCourtActive(0)
+    setStep('form')
+  }
+
+  const startManual = () => {
+    setSelectedCaseId(null)
+    setManualEntry(true)
+    setClient('')
+    setCourt('')
+    setCaseNo('')
+    setSide('')
+    setStep('form')
+  }
 
   const courtOptions = useMemo(() => {
     const q = court.trim()
@@ -216,8 +298,143 @@ export default function AppointmentSheet({
           </button>
         </div>
 
+        {step === 'choose' && !initial ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="px-4 pb-3 pt-1">
+              <div className="mb-1.5 text-[12px] font-semibold text-muted">
+                ขั้นที่ 1: เลือกคดีจากฐานข้อมูล *
+              </div>
+              <div className="relative">
+                <Icon
+                  name="search"
+                  size={18}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted"
+                />
+                <input
+                  className="ios-input pl-10"
+                  placeholder="ค้นหาเลขคดี โจทก์ จำเลย ศาล ทนาย"
+                  value={caseQuery}
+                  onChange={(e) => setCaseQuery(e.target.value)}
+                  autoFocus
+                />
+              </div>
+              <div className="mt-1.5 text-[11px] leading-relaxed text-muted">
+                ต้องเลือกคดีก่อนเพิ่มนัดเพื่อผูกข้อมูลลูกความ/ศาล/เลขคดีอัตโนมัติ — ถ้าไม่มีคดีในระบบให้กดพิมพ์เองด้านล่าง
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+              {!casesLoaded ? (
+                <div className="flex flex-col gap-2" aria-busy="true">
+                  <div className="ios-card h-20 animate-pulse" />
+                  <div className="ios-card h-20 animate-pulse" />
+                  <div className="ios-card h-20 animate-pulse" />
+                </div>
+              ) : cases.length === 0 ? (
+                <div className="ios-card flex flex-col items-center gap-2 px-5 py-8 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-iosBg text-muted">
+                    <Icon name="folder" size={22} />
+                  </div>
+                  <div className="text-[15px] font-bold">ยังไม่มีข้อมูลคดีในระบบ</div>
+                  <div className="text-[13px] leading-relaxed text-muted">
+                    เพิ่มคดีในแท็บ “คดี” ก่อนเพื่อเชื่อมข้อมูล หรือกดพิมพ์ข้อมูลนัดเอง
+                  </div>
+                </div>
+              ) : filteredCases.length === 0 ? (
+                <div className="ios-card flex flex-col items-center gap-2 px-5 py-8 text-center">
+                  <div className="flex h-12 w-12 items-center justify-center rounded-full bg-iosBg text-muted">
+                    <Icon name="search" size={22} />
+                  </div>
+                  <div className="text-[15px] font-bold">ไม่พบคดีที่ค้นหา</div>
+                  <div className="text-[13px] text-muted">ลองค้นด้วยเลขคดีหรือชื่อคู่ความ</div>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2">
+                  {filteredCases.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => applyCase(c)}
+                      className="ios-card flex w-full flex-col gap-1.5 p-3.5 text-left transition-transform active:scale-[0.99]"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="text-[12px] font-bold text-iosBlue tabular-nums">
+                            {formatCaseNumber(c)}
+                          </div>
+                          <div className="mt-0.5 truncate text-[15px] font-bold">
+                            {caseClientName(c)}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-[#EAF1F8] px-2.5 py-1 text-[11px] font-bold text-iosBlue">
+                          เลือกคดีนี้
+                        </span>
+                      </div>
+                      <div className="flex items-start gap-1.5 text-[12px] text-muted">
+                        <Icon name="mapPin" size={13} className="mt-0.5 shrink-0" />
+                        <span className="line-clamp-1">{c.court || 'ไม่ระบุศาล'}</span>
+                      </div>
+                      <div className="truncate text-[12px] text-muted">
+                        โจทก์: {c.plaintiff_name} · จำเลย: {c.defendant_name}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="border-t border-line bg-white px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+              {casesLoaded && (
+                <button
+                  type="button"
+                  onClick={startManual}
+                  className="ios-btn w-full border border-line bg-white text-[14px] font-bold text-ink"
+                >
+                  {cases.length === 0 ? 'พิมพ์ข้อมูลนัดเอง (ไม่เชื่อมคดี)' : 'ไม่พบคดีในระบบ? พิมพ์ข้อมูลนัดเอง'}
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
         <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pb-3 pt-1">
+            {!initial && (
+              selectedCase ? (
+                <div className="flex items-center justify-between gap-2 rounded-[14px] border border-[#CFE0F2] bg-[#EAF1F8] p-3">
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold text-iosBlue">
+                      คดีที่เลือกจากฐานข้อมูล
+                    </div>
+                    <div className="truncate text-[14px] font-bold">
+                      {formatCaseNumber(selectedCase)} · {caseClientName(selectedCase)}
+                    </div>
+                    <div className="truncate text-[12px] text-muted">{selectedCase.court}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep('choose')}
+                    className="shrink-0 rounded-full border border-iosBlue/30 bg-white px-3 py-1.5 text-[12px] font-semibold text-iosBlue"
+                  >
+                    เปลี่ยนคดี
+                  </button>
+                </div>
+              ) : manualEntry ? (
+                <div className="flex items-center justify-between gap-2 rounded-[14px] border border-line bg-[#F8F6F1] p-3">
+                  <div className="flex min-w-0 items-center gap-2 text-[13px] text-muted">
+                    <Icon name="edit" size={15} className="shrink-0" />
+                    <span className="truncate">พิมพ์ข้อมูลนัดเอง (ไม่ได้เชื่อมคดี)</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setStep('choose')}
+                    className="shrink-0 rounded-full border border-line bg-white px-3 py-1.5 text-[12px] font-semibold text-iosBlue"
+                  >
+                    เลือกจากคดี
+                  </button>
+                </div>
+              ) : null
+            )}
+
             <div>
               <FieldLabel htmlFor="appt-client">ชื่อลูกความ *</FieldLabel>
               <input
@@ -230,7 +447,7 @@ export default function AppointmentSheet({
               />
             </div>
 
-            {cases.length > 0 && (
+            {initial && cases.length > 0 && (
               <div>
                 <FieldLabel htmlFor="appt-link-case">เชื่อมกับคดี (ไม่บังคับ)</FieldLabel>
                 <select
@@ -479,6 +696,7 @@ export default function AppointmentSheet({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   )

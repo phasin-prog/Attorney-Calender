@@ -768,6 +768,7 @@ function AppMain() {
             courtsInUse={courtsInUse}
             allItems={items}
             cases={cases}
+            casesLoaded={casesLoaded}
             prefill={prefill}
             onClose={() => {
               setSheet(false)

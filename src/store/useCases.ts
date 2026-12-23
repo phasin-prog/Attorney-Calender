@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { CaseNoteEntry, LegalCase, NewLegalCase } from '../types'
 import { supabase } from '../lib/supabase'
+import { describeError } from '../lib/errors'
 
 const LS_KEY = 'lawyer-cases-v1'
 const OUTBOX_KEY = 'lawyer-cases-outbox-v1'
@@ -168,7 +169,7 @@ async function flush(): Promise<void> {
     }
     retryDelay = 1500
   } catch (e) {
-    useCases.setState({ error: e instanceof Error ? e.message : 'ซิงก์คดีไม่สำเร็จ' })
+    useCases.setState({ error: describeError(e, 'ซิงก์คดีไม่สำเร็จ') })
     const delay = retryDelay
     retryDelay = Math.min(retryDelay * 2, 30000)
     if (retryTimer !== null) clearTimeout(retryTimer)
@@ -244,7 +245,7 @@ export const useCases = create<State>((set, get) => ({
         const missing = isMissingTable(e)
         set({
           loaded: true,
-          error: missing ? 'TABLE_MISSING' : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้',
+          error: missing ? 'TABLE_MISSING' : describeError(e, 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'),
         })
       }
     }

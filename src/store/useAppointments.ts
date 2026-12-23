@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { Appointment, NewAppointment } from '../types'
 import { supabase } from '../lib/supabase'
+import { describeError } from '../lib/errors'
 import { idbGet, idbSet } from '../lib/idb'
 
 const LS_KEY = 'lawyer-appts-v1'
@@ -345,7 +346,7 @@ async function flush(): Promise<void> {
     retryDelay = RETRY_MIN_MS
     useAppointments.setState({ syncError: null })
   } catch (e) {
-    const msg = e instanceof Error ? e.message : 'ซิงก์ไม่สำเร็จ'
+    const msg = describeError(e)
     useAppointments.setState({ syncError: msg })
     const delay = retryDelay
     retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS)
@@ -426,8 +427,8 @@ export const useAppointments = create<State>((set, get) => ({
           }
         }
         if (Object.keys(outbox).length > 0) retryNow()
-      } catch {
-        set({ loaded: true, syncError: 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้' })
+      } catch (e) {
+        set({ loaded: true, syncError: describeError(e, 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้') })
       }
     }
     const p = run().finally(() => {

@@ -65,11 +65,13 @@ function ClerkBridge() {
       'ผู้ใช้งาน'
     setClerkUser({ id: userId, fullName, email, role })
 
-    // ให้ผู้ใช้ Clerk ที่ไม่ใช่ admin มีแถวใน user_profiles เพื่อให้ RLS อนุญาตให้แก้ข้อมูล (role staff/viewer เท่านั้น)
-    if (role !== 'admin' && supabase) {
+    // ให้ผู้ใช้ Clerk มีแถวใน user_profiles เพื่อให้ RLS อนุญาตให้แก้ข้อมูล
+    // (self-insert policy อนุญาตเฉพาะ role staff/viewer — ส่วน admin ฝั่ง UI มาจาก Clerk metadata/email)
+    if (supabase) {
+      const profileRole = role === 'admin' ? 'staff' : role
       void supabase
         .from('user_profiles')
-        .insert({ user_id: userId, full_name: fullName, email, role, is_active: true })
+        .insert({ user_id: userId, full_name: fullName, email, role: profileRole, is_active: true })
         .then(() => undefined, () => undefined)
     }
   }, [isSignedIn, userId, user, setClerkUser])

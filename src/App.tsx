@@ -13,6 +13,7 @@ import { ROLE_LABEL, permissions, useAuth } from './store/useAuth'
 import { useStaff } from './store/staff'
 import { hasCloud } from './lib/supabase'
 import { searchRemote } from './lib/search'
+import { syncHint } from './lib/errors'
 import { caseClientName, formatCaseNumber } from './lib/cases'
 import { thaiDateLabel, thaiFullDate } from './lib/thai'
 import type { Appointment, LegalCase } from './types'
@@ -423,13 +424,32 @@ function AppMain() {
           {syncError && (
             <button onClick={retrySync} className="inline-flex min-h-[28px] items-center gap-1 font-semibold text-iosOrange">
               <Icon name="alertCircle" size={13} />
-              {syncError} · ลองใหม่
+              ซิงก์ไม่สำเร็จ · ลองใหม่
             </button>
           )}
         </div>
       </header>
 
       <main className="flex flex-col gap-3 px-3.5">
+        {syncError && (
+          <div role="alert" className="rounded-[14px] border border-[#F1C8C2] bg-[#FDF1EF] p-3 text-[12px]">
+            <div className="flex items-start gap-2 font-bold text-iosRed">
+              <Icon name="alertTriangle" size={15} className="mt-0.5 shrink-0" />
+              ซิงก์กับฐานข้อมูลไม่สำเร็จ
+            </div>
+            <div className="mt-1 break-words font-mono text-[11px] leading-relaxed text-[#6b1f17]">
+              {syncError}
+            </div>
+            <div className="mt-1.5 leading-relaxed text-[#6b1f17]">{syncHint(syncError)}</div>
+            <button
+              onClick={retrySync}
+              className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-[#F1C8C2] bg-white px-3.5 text-[12px] font-bold text-iosRed"
+            >
+              <Icon name="refresh" size={13} />
+              ลองซิงก์ใหม่
+            </button>
+          </div>
+        )}
         {(tab === 'today' || tab === 'cards') && (
           <div
             className="grid grid-cols-2 gap-1 rounded-[14px] border border-line bg-white p-1"

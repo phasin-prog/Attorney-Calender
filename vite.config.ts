@@ -40,13 +40,22 @@ export default defineConfig(({ mode }) => {
     env.NEXT_PUBLIC_CLERK_JWT_TEMPLATE ||
     env.CLERK_JWT_TEMPLATE ||
     'supabase'
-  const supabaseUrl =
+  const rawSupabaseUrl =
     env.VITE_SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || env.SUPABASE_URL || ''
+  let supabaseUrl = ''
+  try {
+    supabaseUrl = rawSupabaseUrl ? new URL(rawSupabaseUrl.trim()).origin : ''
+  } catch {
+    supabaseUrl = ''
+  }
   const supabaseAnon =
     env.VITE_SUPABASE_ANON_KEY ||
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
     env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
+    env.SUPABASE_ANON_KEY ||
+    env.SUPABASE_PUBLISHABLE_KEY ||
+    env.SUPABASE_PUBLISHABLE_DEFAULT_KEY ||
     ''
   return {
     base: './',

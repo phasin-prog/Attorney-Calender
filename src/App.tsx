@@ -11,7 +11,7 @@ import { subscribeRealtime, todayStr, useAppointments } from './store/useAppoint
 import { subscribeCasesRealtime, useCases } from './store/useCases'
 import { ROLE_LABEL, permissions, useAuth } from './store/useAuth'
 import { useStaff } from './store/staff'
-import { hasCloud } from './lib/supabase'
+import { hasCloud, supabaseHost } from './lib/supabase'
 import { searchRemote } from './lib/search'
 import { syncHint } from './lib/errors'
 import { caseClientName, formatCaseNumber } from './lib/cases'
@@ -440,6 +440,7 @@ function AppMain() {
             <div className="mt-1 break-words font-mono text-[11px] leading-relaxed text-[#6b1f17]">
               {syncError}
             </div>
+            <div className="mt-1 text-[11px] text-[#6b1f17]/80">Supabase: {supabaseHost}</div>
             <div className="mt-1.5 leading-relaxed text-[#6b1f17]">{syncHint(syncError)}</div>
             <button
               onClick={retrySync}

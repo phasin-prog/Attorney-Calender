@@ -28,6 +28,9 @@ export function syncHint(error: string): string {
   if (/row-level security|42501|permission denied|policy/i.test(s)) {
     return 'ถูก RLS บล็อก: รัน supabase/auth_roles.sql เวอร์ชันล่าสุดซ้ำ และตรวจว่า user_profiles ของบัญชีนี้เป็น admin/staff และ is_active = true'
   }
+  if (/pgrst125|invalid path/i.test(s)) {
+    return 'URL ของ Supabase ไม่ถูกต้อง: VITE_SUPABASE_URL ต้องเป็น https://<project-ref>.supabase.co เท่านั้น ห้ามมี /rest/v1 หรือ path อื่นต่อท้าย (โค้ดเวอร์ชันนี้อาจตัด path ให้อัตโนมัติแล้ว — ตรวจค่า env ใน Vercel แล้ว Redeploy)'
+  }
   if (/does not exist|pgrst205|42p01|schema cache/i.test(s)) {
     return 'ไม่พบตาราง/คอลัมน์: ตรวจว่ารัน supabase/schema.sql, cases_schema.sql, auth_roles.sql ในโปรเจกต์ Supabase เดียวกับ VITE_SUPABASE_URL แล้ว'
   }

@@ -66,30 +66,30 @@ as $$
   );
 $$;
 
+revoke execute on function public.is_office_member() from public;
+revoke execute on function public.is_admin() from public;
 grant execute on function public.is_office_member() to anon, authenticated;
 grant execute on function public.is_admin() to anon, authenticated;
 
+-- อ่านโปรไฟล์: admin/staff ดูได้ทั้งหมด; viewer/ผู้ใช้ทั่วไปดูได้เฉพาะแถวตัวเอง
 drop policy if exists "Profiles read (signed in)" on public.user_profiles;
 create policy "Profiles read (signed in)" on public.user_profiles
-  for select to authenticated using (true);
+  for select to authenticated
+  using (public.is_office_member() or user_id = (auth.jwt() ->> 'sub'));
 
 drop policy if exists "Profiles admin write" on public.user_profiles;
 create policy "Profiles admin write" on public.user_profiles
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
+-- ปิดช่องโหว่: ไม่ให้ผู้สมัครใหม่สร้างโปรไฟล์ role staff เอง (กันยกระดับสิทธิ์)
 drop policy if exists "Profiles self insert" on public.user_profiles;
-create policy "Profiles self insert" on public.user_profiles
-  for insert to authenticated
-  with check (
-    user_id = (auth.jwt() ->> 'sub')
-    and role in ('staff', 'viewer')
-    and is_active = true
-  );
 
 revoke all on table public.user_profiles from anon;
 grant select, insert, update, delete on table public.user_profiles to authenticated;
 
--- สร้างโปรไฟล์อัตโนมัติเมื่อมีผู้ใช้ใหม่ใน Supabase Auth (คนแรกเป็น admin)
+-- สร้างโปรไฟล์อัตโนมัติเมื่อมีผู้ใช้ใหม่ใน Supabase Auth
+-- ผู้สมัครใหม่ทั่วไปได้ role viewer + is_active = false (ต้องให้ admin อนุมัติ/เปลี่ยน role ก่อน)
+-- เฉพาะอีเมลผู้ดูแลหลักเท่านั้นที่ได้ admin + active ทันที
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -97,28 +97,29 @@ security definer
 set search_path = public
 as $$
 declare
-  cnt integer;
+  is_owner boolean := lower(coalesce(new.email, '')) = lower('phasinxpasumart@gmail.com');
 begin
-  select count(*) into cnt from public.user_profiles;
   insert into public.user_profiles (user_id, full_name, email, role, is_active)
   values (
     new.id::text,
     coalesce(nullif(new.raw_user_meta_data->>'full_name', ''), split_part(coalesce(new.email, ''), '@', 1)),
     coalesce(new.email, ''),
-    case when cnt = 0 then 'admin' else 'staff' end,
-    true
+    case when is_owner then 'admin' else 'viewer' end,
+    is_owner
   )
   on conflict (user_id) do nothing;
   return new;
 end;
 $$;
 
+revoke execute on function public.handle_new_user() from public, anon, authenticated;
+
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- backfill ผู้ใช้ Supabase Auth ที่มีอยู่แล้ว
+-- backfill ผู้ใช้ Supabase Auth ที่มีอยู่แล้ว (คนแรก admin, ที่เหลือ staff — เฉพาะตอนยังไม่มีโปรไฟล์)
 insert into public.user_profiles (user_id, full_name, email, role, is_active)
 select
   u.id::text,

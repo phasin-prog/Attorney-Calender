@@ -59,6 +59,7 @@ export default function AppointmentSheet({
   const [step, setStep] = useState<'choose' | 'form'>(initial || prefill ? 'form' : 'choose')
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null)
   const [manualEntry, setManualEntry] = useState(false)
+  const [customizeFields, setCustomizeFields] = useState(true)
   const [caseQuery, setCaseQuery] = useState('')
   const [client, setClient] = useState('')
   const [side, setSide] = useState<Side>('')
@@ -111,6 +112,7 @@ export default function AppointmentSheet({
       setStep('form')
       setSelectedCaseId(null)
       setManualEntry(false)
+      setCustomizeFields(true)
       setClient(initial.client_name)
       setSide(initial.side)
       setDay(initial.date)
@@ -134,6 +136,7 @@ export default function AppointmentSheet({
         setStep('form')
         setSelectedCaseId(match?.id ?? null)
         setManualEntry(!match)
+        setCustomizeFields(!match)
         setSide(
           match?.our_role === 'defendant_lawyer'
             ? 'defendant'
@@ -151,6 +154,7 @@ export default function AppointmentSheet({
         setStep('choose')
         setSelectedCaseId(null)
         setManualEntry(false)
+        setCustomizeFields(true)
         setSide('')
         setClient('')
         setCourt('')
@@ -188,6 +192,7 @@ export default function AppointmentSheet({
   const applyCase = (c: LegalCase) => {
     setSelectedCaseId(c.id)
     setManualEntry(false)
+    setCustomizeFields(false)
     setClient(caseClientName(c))
     setCourt(c.court)
     setCaseNo(formatCaseNumber(c))
@@ -206,6 +211,7 @@ export default function AppointmentSheet({
   const startManual = () => {
     setSelectedCaseId(null)
     setManualEntry(true)
+    setCustomizeFields(true)
     setClient('')
     setCourt('')
     setCaseNo('')
@@ -279,6 +285,8 @@ export default function AppointmentSheet({
   }
 
   const firstClash = conflicts[0]
+  // ถ้าเลือกคดีจากฐานข้อมูลแล้ว: ซ่อนช่องชื่อลูกความ/ศาล/เลขคดีที่ระบบเติมให้ จนกว่าจะกด "แก้ไขเอง"
+  const showCoreFields = Boolean(initial) || manualEntry || !selectedCase || customizeFields
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label={initial ? 'แก้ไขนัด' : 'เพิ่มนัดใหม่'}>
@@ -400,23 +408,39 @@ export default function AppointmentSheet({
           <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pb-3 pt-1">
             {!initial && (
               selectedCase ? (
-                <div className="flex items-center justify-between gap-2 rounded-[14px] border border-[#CFE0F2] bg-[#EAF1F8] p-3">
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-bold text-iosBlue">
-                      คดีที่เลือกจากฐานข้อมูล
+                <div className="rounded-[14px] border border-[#CFE0F2] bg-[#EAF1F8] p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-iosBlue">
+                        คดีที่เลือกจากฐานข้อมูล
+                      </div>
+                      <div className="truncate text-[14px] font-bold">
+                        {formatCaseNumber(selectedCase)} · {caseClientName(selectedCase)}
+                      </div>
+                      <div className="truncate text-[12px] text-muted">{selectedCase.court}</div>
                     </div>
-                    <div className="truncate text-[14px] font-bold">
-                      {formatCaseNumber(selectedCase)} · {caseClientName(selectedCase)}
-                    </div>
-                    <div className="truncate text-[12px] text-muted">{selectedCase.court}</div>
+                    <button
+                      type="button"
+                      onClick={() => setStep('choose')}
+                      className="shrink-0 rounded-full border border-iosBlue/30 bg-white px-3 py-1.5 text-[12px] font-semibold text-iosBlue"
+                    >
+                      เปลี่ยนคดี
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setStep('choose')}
-                    className="shrink-0 rounded-full border border-iosBlue/30 bg-white px-3 py-1.5 text-[12px] font-semibold text-iosBlue"
-                  >
-                    เปลี่ยนคดี
-                  </button>
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-[#CFE0F2] pt-2 text-[12px]">
+                    <span className="min-w-0 text-muted">
+                      {customizeFields
+                        ? 'กำลังแก้ไขชื่อลูกความ/ศาล/เลขคดีเอง'
+                        : 'เติมชื่อลูกความ ศาล และเลขคดีจากคดีให้แล้ว'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCustomizeFields((v) => !v)}
+                      className="shrink-0 font-semibold text-iosBlue"
+                    >
+                      {customizeFields ? 'ย่อกลับ' : 'แก้ไขเอง'}
+                    </button>
+                  </div>
                 </div>
               ) : manualEntry ? (
                 <div className="flex items-center justify-between gap-2 rounded-[14px] border border-line bg-[#F8F6F1] p-3">
@@ -435,17 +459,19 @@ export default function AppointmentSheet({
               ) : null
             )}
 
-            <div>
-              <FieldLabel htmlFor="appt-client">ชื่อลูกความ *</FieldLabel>
-              <input
-                id="appt-client"
-                className="ios-input"
-                placeholder="เช่น นายสมชาย ใจดี"
-                value={client}
-                onChange={(e) => setClient(e.target.value)}
-                autoFocus
-              />
-            </div>
+            {showCoreFields && (
+              <div>
+                <FieldLabel htmlFor="appt-client">ชื่อลูกความ *</FieldLabel>
+                <input
+                  id="appt-client"
+                  className="ios-input"
+                  placeholder="เช่น นายสมชาย ใจดี"
+                  value={client}
+                  onChange={(e) => setClient(e.target.value)}
+                  autoFocus
+                />
+              </div>
+            )}
 
             {initial && cases.length > 0 && (
               <div>
@@ -567,6 +593,7 @@ export default function AppointmentSheet({
               </div>
             </div>
 
+            {showCoreFields && (
             <div>
               <FieldLabel htmlFor="appt-court">ศาล / สถานที่ *</FieldLabel>
               <div className="relative" ref={courtBoxRef}>
@@ -642,16 +669,19 @@ export default function AppointmentSheet({
                 )}
               </div>
             </div>
+            )}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className={showCoreFields ? 'grid grid-cols-2 gap-2' : ''}>
               <div>
                 <FieldLabel htmlFor="appt-room">ห้อง / บัลลังก์</FieldLabel>
                 <input id="appt-room" className="ios-input" placeholder="เช่น ห้อง 3" value={room} onChange={(e) => setRoom(e.target.value)} />
               </div>
-              <div>
-                <FieldLabel htmlFor="appt-case">เลขคดี</FieldLabel>
-                <input id="appt-case" className="ios-input" placeholder="เช่น อ.123/2569" value={caseNo} onChange={(e) => setCaseNo(e.target.value)} />
-              </div>
+              {showCoreFields && (
+                <div>
+                  <FieldLabel htmlFor="appt-case">เลขคดี</FieldLabel>
+                  <input id="appt-case" className="ios-input" placeholder="เช่น อ.123/2569" value={caseNo} onChange={(e) => setCaseNo(e.target.value)} />
+                </div>
+              )}
             </div>
             <div>
               <FieldLabel htmlFor="appt-note">โน้ต</FieldLabel>

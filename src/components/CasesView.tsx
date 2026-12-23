@@ -10,6 +10,7 @@ import {
 } from '../lib/cases'
 import { extractPhone } from '../lib/phone'
 import { thaiDateLabel, thaiTimeLabel } from '../lib/thai'
+import { todayStr } from '../store/useAppointments'
 import { useModal } from '../hooks/useModal'
 import type {
   Appointment,
@@ -65,6 +66,7 @@ export default function CasesView({
 }: Props) {
   const [query, setQuery] = useState('')
   const [statusFilter, setStatusFilter] = useState<'all' | CaseStatus>('all')
+  const [ownerFilter, setOwnerFilter] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<LegalCase | null>(null)
@@ -84,10 +86,24 @@ export default function CasesView({
 
   const selected = useMemo(() => cases.find((c) => c.id === selectedId) ?? null, [cases, selectedId])
 
+  const statusCounts = useMemo(() => {
+    const c = { all: cases.length, active: 0, pending: 0, closed: 0 }
+    for (const k of cases) c[k.status] += 1
+    return c
+  }, [cases])
+
+  const ownerOptions = useMemo(
+    () => [...new Set([...staff, ...cases.map((c) => c.responsible).filter(Boolean)])],
+    [staff, cases],
+  )
+
+  const hasActiveFilter = Boolean(query.trim() || statusFilter !== 'all' || ownerFilter)
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return cases.filter((c) => {
       if (statusFilter !== 'all' && c.status !== statusFilter) return false
+      if (ownerFilter && c.responsible !== ownerFilter) return false
       if (!q) return true
       const hay = [
         c.case_number,
@@ -105,7 +121,7 @@ export default function CasesView({
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [cases, query, statusFilter])
+  }, [cases, query, statusFilter, ownerFilter])
 
   const openNew = () => {
     if (!canEdit) {
@@ -161,10 +177,10 @@ export default function CasesView({
       <div className="flex gap-1.5 overflow-x-auto pb-0.5">
         {(
           [
-            ['all', `ทั้งหมด ${cases.length}`],
-            ['active', CASE_STATUS_LABEL.active],
-            ['pending', CASE_STATUS_LABEL.pending],
-            ['closed', CASE_STATUS_LABEL.closed],
+            ['all', `ทั้งหมด ${statusCounts.all}`],
+            ['active', `${CASE_STATUS_LABEL.active} ${statusCounts.active}`],
+            ['pending', `${CASE_STATUS_LABEL.pending} ${statusCounts.pending}`],
+            ['closed', `${CASE_STATUS_LABEL.closed} ${statusCounts.closed}`],
           ] as ['all' | CaseStatus, string][]
         ).map(([key, label]) => (
           <button
@@ -181,6 +197,23 @@ export default function CasesView({
             {label}
           </button>
         ))}
+        {ownerOptions.length > 1 && (
+          <select
+            value={ownerFilter}
+            onChange={(e) => setOwnerFilter(e.target.value)}
+            aria-label="กรองตามทนายผู้รับผิดชอบ"
+            className={`min-h-[38px] shrink-0 rounded-full border px-3 text-[13px] font-semibold outline-none ${
+              ownerFilter ? 'border-iosBlue bg-[#EAF1F8] text-iosBlue' : 'border-line bg-white text-muted'
+            }`}
+          >
+            <option value="">ทุกทนาย</option>
+            {ownerOptions.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
       {!loaded && cases.length === 0 ? (
@@ -194,21 +227,42 @@ export default function CasesView({
             {cases.length === 0 ? 'ยังไม่มีข้อมูลคดี' : 'ไม่พบคดีที่ค้นหา'}
           </div>
           <div className="text-[13px] text-muted">
-            {cases.length === 0 ? 'กดปุ่ม “เพิ่มคดี” เพื่อเริ่มบันทึกสำนวน' : 'ลองค้นด้วยเลขคดีหรือชื่อคู่ความ'}
+            {cases.length === 0
+              ? 'กดปุ่ม “เพิ่มคดี” เพื่อเริ่มบันทึกสำนวน'
+              : hasActiveFilter
+                ? 'ลองเปลี่ยนคำค้นหรือล้างตัวกรองเพื่อดูคดีทั้งหมด'
+                : 'ลองค้นด้วยเลขคดีหรือชื่อคู่ความ'}
           </div>
-          {cases.length === 0 && (
-            <button onClick={openNew} className="chip-btn mt-1 border-iosBlue bg-iosBlue text-white">
-              <Icon name="plus" size={16} />
-              เพิ่มคดีแรก
+          {cases.length === 0 ? (
+            canEdit && (
+              <button onClick={openNew} className="chip-btn mt-1 border-iosBlue bg-iosBlue text-white">
+                <Icon name="plus" size={16} />
+                เพิ่มคดีแรก
+              </button>
+            )
+          ) : hasActiveFilter ? (
+            <button
+              onClick={() => {
+                setQuery('')
+                setStatusFilter('all')
+                setOwnerFilter('')
+              }}
+              className="chip-btn mt-1"
+            >
+              ล้างตัวกรอง
             </button>
-          )}
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-col gap-2.5">
           {filtered.map((c) => {
             const linked = linkedAppointments(c, appointments)
-            const upcoming = linked.filter((a) => a.date >= new Date().toISOString().slice(0, 10) && a.status !== 'done')
+            const today = todayStr()
+            const upcoming = linked
+              .filter((a) => a.date >= today && a.status !== 'done')
+              .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))
             const phone = extractPhone(c.client_phone)
+            const noteCount = c.case_notes?.length ?? 0
             return (
               <button
                 key={c.id}
@@ -255,7 +309,15 @@ export default function CasesView({
                   {linked.length > 0 && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#EAF1F8] px-2.5 py-1 text-iosBlue">
                       <Icon name="calendar" size={11} />
-                      {upcoming.length > 0 ? `นัดถัดไป ${thaiDateLabel(upcoming[0].date, true)}` : `${linked.length} นัด`}
+                      {upcoming.length > 0
+                        ? `${upcoming[0].date === today ? 'วันนี้' : thaiDateLabel(upcoming[0].date, true)} ${upcoming[0].start_time.replace(':', '.')} น.`
+                        : `${linked.length} นัด`}
+                    </span>
+                  )}
+                  {noteCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-iosBg px-2.5 py-1 text-muted">
+                      <Icon name="messageSquare" size={11} />
+                      {noteCount} บันทึก
                     </span>
                   )}
                   {phone && (
@@ -462,12 +524,16 @@ function CaseDetailSheet({
             ) : null}
           </dl>
 
-          {linked.length > 0 && (
-            <div className="mt-4">
+          <div className="mt-4">
               <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-muted">
                 <Icon name="calendar" size={14} />
                 นัดหมายในคดีนี้ ({linked.length})
               </div>
+              {linked.length === 0 && (
+                <div className="rounded-[14px] border border-dashed border-line px-3 py-3 text-center text-[13px] text-muted">
+                  ยังไม่มีนัดหมายที่เชื่อมกับคดีนี้
+                </div>
+              )}
               <div className="flex flex-col gap-2">
                 {linked.map((a) => (
                   <button
@@ -489,8 +555,7 @@ function CaseDetailSheet({
                   </button>
                 ))}
               </div>
-            </div>
-          )}
+          </div>
 
           <div className="mt-4">
             <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-muted">
@@ -547,21 +612,26 @@ function CaseDetailSheet({
         </div>
 
         {canEdit ? (
-          <div className="grid grid-cols-2 gap-2 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
+          <div className="flex flex-col gap-2 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
             {onAddAppointment && (
-              <button onClick={onAddAppointment} className="ios-btn col-span-2 bg-ink font-bold text-white">
+              <button onClick={onAddAppointment} className="ios-btn w-full bg-ink font-bold text-white">
                 <Icon name="plus" size={17} />
                 เพิ่มนัดหมายในคดีนี้
               </button>
             )}
-            <button onClick={onEdit} className="ios-btn bg-iosBg font-bold text-iosBlue">
-              <Icon name="edit" size={17} />
-              แก้ไขคดี
-            </button>
-            <button onClick={() => void onDelete()} className="ios-btn bg-red-50 font-bold text-iosRed">
-              <Icon name="trash" size={17} />
-              ลบคดี
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button onClick={onEdit} className="ios-btn bg-iosBg font-bold text-iosBlue">
+                <Icon name="edit" size={17} />
+                แก้ไขคดี
+              </button>
+              <button
+                onClick={() => void onDelete()}
+                className="ios-btn bg-white font-semibold text-muted ring-1 ring-inset ring-line"
+              >
+                <Icon name="trash" size={16} />
+                ลบคดี
+              </button>
+            </div>
           </div>
         ) : (
           <div className="flex items-center justify-center gap-1.5 border-t border-line px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 text-[13px] text-muted">

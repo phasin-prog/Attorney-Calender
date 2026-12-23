@@ -48,6 +48,8 @@ let flushing = false
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 let retryDelay = 1500
 let fetchInFlight: Promise<void> | null = null
+/** ตรวจว่ามีคอลัมน์ procedure_type/stage หรือยัง (ถ้าผู้ใช้ยังไม่รัน SQL ซ้ำ จะยังซิงก์ได้) */
+let hasProcedureColumns = true
 
 function saveOutbox(): void {
   try {
@@ -83,6 +85,8 @@ function isMissingTable(error: unknown): boolean {
 function normalize(r: LegalCase): LegalCase {
   return {
     ...r,
+    procedure_type: r.procedure_type === 'criminal' ? 'criminal' : 'civil',
+    stage: r.stage ?? '',
     case_notes: Array.isArray(r.case_notes) ? r.case_notes : [],
     notes: r.notes ?? '',
     client_phone: r.client_phone ?? '',
@@ -90,7 +94,14 @@ function normalize(r: LegalCase): LegalCase {
   }
 }
 
-function toRow(row: LegalCase) {
+function isMissingProcedureColumn(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const e = error as { code?: string; message?: string }
+  if (e.code !== '42703' && e.code !== 'PGRST204') return false
+  return /procedure_type|stage/i.test(e.message ?? '')
+}
+
+function toRow(row: LegalCase, includeProcedure = true) {
   return {
     id: row.id,
     case_number: row.case_number,
@@ -103,6 +114,9 @@ function toRow(row: LegalCase) {
     defendant_name: row.defendant_name,
     responsible: row.responsible,
     status: row.status,
+    ...(includeProcedure
+      ? { procedure_type: row.procedure_type ?? 'civil', stage: row.stage ?? '' }
+      : {}),
     notes: row.notes,
     case_notes: row.case_notes,
     client_phone: row.client_phone ?? '',
@@ -148,7 +162,7 @@ async function flush(): Promise<void> {
       const entry = Object.entries(outbox)[0]
       if (!entry) break
       const [id, op] = entry
-      const res =
+      let res =
         op.type === 'delete'
           ? await withTimeout(
               client
@@ -156,7 +170,16 @@ async function flush(): Promise<void> {
                 .update({ deleted_at: new Date().toISOString(), updated_at: new Date().toISOString() })
                 .eq('id', id),
             )
-          : await withTimeout(client.from('legal_cases').upsert({ ...toRow(op.row), deleted_at: null }))
+          : await withTimeout(
+              client.from('legal_cases').upsert({ ...toRow(op.row, hasProcedureColumns), deleted_at: null }),
+            )
+      if (op.type === 'upsert' && res.error && hasProcedureColumns && isMissingProcedureColumn(res.error)) {
+        // ยังไม่ได้รัน cases_schema.sql ใหม่ → ส่งเฉพาะคอลัมน์เดิมก่อน
+        hasProcedureColumns = false
+        res = await withTimeout(
+          client.from('legal_cases').upsert({ ...toRow(op.row, false), deleted_at: null }),
+        )
+      }
       if (res.error) {
         if (isMissingTable(res.error)) {
           useCases.setState({ error: 'TABLE_MISSING' })
@@ -265,6 +288,8 @@ export const useCases = create<State>((set, get) => ({
     const now = new Date().toISOString()
     const row: LegalCase = {
       ...d,
+      procedure_type: d.procedure_type ?? 'civil',
+      stage: d.stage ?? '',
       notes: d.notes ?? '',
       case_notes: [],
       client_phone: d.client_phone ?? '',

@@ -16,6 +16,9 @@ create table if not exists legal_cases (
   responsible text not null default '',
   status text not null default 'active'
     check (status in ('active', 'pending', 'closed')),
+  procedure_type text not null default 'civil'
+    check (procedure_type in ('civil', 'criminal')),
+  stage text not null default '',
   notes text not null default '',
   case_notes jsonb not null default '[]'::jsonb,
   client_phone text not null default '',
@@ -24,6 +27,10 @@ create table if not exists legal_cases (
   updated_at timestamptz not null default now(),
   deleted_at timestamptz
 );
+
+-- อัปเดตตารางเดิมที่สร้างไว้ก่อนหน้า: เพิ่มประเภทกระบวนการและขั้นตอนปัจจุบัน
+alter table legal_cases add column if not exists procedure_type text not null default 'civil';
+alter table legal_cases add column if not exists stage text not null default '';
 
 create index if not exists idx_cases_status on legal_cases (status) where deleted_at is null;
 create index if not exists idx_cases_court on legal_cases (court) where deleted_at is null;
@@ -35,10 +42,8 @@ create index if not exists idx_cases_search_trgm on legal_cases using gin (
   ) gin_trgm_ops
 );
 
--- เปิดให้ anon อ่าน/เขียนได้เหมือนตาราง appointments (วงสำนักงาน + secret URL)
+-- เปิด RLS ไว้ — สิทธิ์อ่าน (guest) / เขียน (admin-staff) กำหนดใน supabase/auth_roles.sql
 alter table legal_cases enable row level security;
-drop policy if exists "cases all" on legal_cases;
-create policy "cases all" on legal_cases for all using (true) with check (true);
 
 -- เปิด Realtime (ถ้าต้องการให้เครื่องอื่นเห็นการแก้คดีทันที)
 do $$

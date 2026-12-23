@@ -33,6 +33,7 @@ export interface NewAppointment
 export type CaseStatus = 'active' | 'pending' | 'closed'
 export type CaseCourtLevel = 'first_instance' | 'appeal' | 'supreme'
 export type CaseOurRole = 'plaintiff_lawyer' | 'defendant_lawyer' | 'other'
+export type CaseProcedure = 'civil' | 'criminal'
 
 export interface CaseNoteEntry {
   id: string
@@ -54,6 +55,8 @@ export interface LegalCase {
   defendant_name: string
   responsible: string // ชื่อทนายผู้รับผิดชอบ
   status: CaseStatus
+  procedure_type?: CaseProcedure // คดีแพ่ง / คดีอาญา
+  stage?: string // key ของขั้นตอนปัจจุบันใน caseStages
   notes: string
   case_notes: CaseNoteEntry[]
   client_phone?: string

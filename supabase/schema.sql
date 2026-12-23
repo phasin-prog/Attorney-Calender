@@ -77,10 +77,8 @@ as $$
   limit least(greatest(coalesce(lim, 50), 1), 100);
 $$;
 
--- เปิดให้ anon อ่าน/เขียนได้ (เหมาะกับวง LAN สำนักงาน + secret URL เท่านั้น)
+-- เปิด RLS ไว้ — สิทธิ์อ่าน (guest) / เขียน (admin-staff) กำหนดใน supabase/auth_roles.sql
 alter table appointments enable row level security;
-drop policy if exists "office all" on appointments;
-create policy "office all" on appointments for all using (true) with check (true);
 
 -- หมายเหตุ: แถวที่ soft delete แล้วจะค้างในตาราง ถ้าอยากเคลียร์ของเก่าเกิน 90 วัน
 -- ให้รันเป็นระยะ (หรือตั้ง pg_cron):

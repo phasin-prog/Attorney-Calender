@@ -12,16 +12,24 @@ import { extractPhone } from '../lib/phone'
 import { thaiDateLabel, thaiTimeLabel } from '../lib/thai'
 import { todayStr } from '../store/useAppointments'
 import { useModal } from '../hooks/useModal'
+import {
+  PROCEDURE_LABEL,
+  getStageDef,
+  getStageIndex,
+  getStages,
+} from '../data/caseStages'
 import type {
   Appointment,
   CaseCourtLevel,
   CaseOurRole,
+  CaseProcedure,
   CaseStatus,
   LegalCase,
   NewLegalCase,
 } from '../types'
 import Icon from './Icon'
 import CaseCategoryPicker from './CaseCategoryPicker'
+import CaseProcedureTracker from './CaseProcedure'
 
 interface Props {
   cases: LegalCase[]
@@ -263,6 +271,9 @@ export default function CasesView({
               .sort((a, b) => (a.date + a.start_time).localeCompare(b.date + b.start_time))
             const phone = extractPhone(c.client_phone)
             const noteCount = c.case_notes?.length ?? 0
+            const stageDef = getStageDef(c.procedure_type, c.stage)
+            const stageIdx = getStageIndex(c.procedure_type, c.stage)
+            const stageTotal = getStages(c.procedure_type).length
             return (
               <button
                 key={c.id}
@@ -298,6 +309,14 @@ export default function CasesView({
                   </div>
                 </div>
 
+                {stageDef && (
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-iosBlue">
+                    <Icon name="scale" size={13} className="shrink-0" />
+                    <span className="truncate">
+                      {PROCEDURE_LABEL[c.procedure_type === 'criminal' ? 'criminal' : 'civil']} · ขั้น {stageIdx + 1}/{stageTotal}: {stageDef.label}
+                    </span>
+                  </div>
+                )}
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
                   <span className="inline-flex items-center gap-1 rounded-full bg-iosBg px-2.5 py-1 text-muted">
                     <Icon name="user" size={11} />
@@ -343,6 +362,7 @@ export default function CasesView({
           authorName={authorName}
           canEdit={canEdit}
           onRequireLogin={onRequireLogin}
+          onSetStage={(stageKey) => onUpdateCase(selected.id, { stage: stageKey })}
           onEdit={() => {
             if (!canEdit) {
               onRequireLogin?.()
@@ -415,6 +435,7 @@ function CaseDetailSheet({
   onOpenAppointment,
   canEdit,
   onRequireLogin,
+  onSetStage,
 }: {
   item: LegalCase
   appointments: Appointment[]
@@ -427,6 +448,7 @@ function CaseDetailSheet({
   onOpenAppointment: (a: Appointment) => void
   canEdit: boolean
   onRequireLogin?: () => void
+  onSetStage: (stageKey: string) => void | Promise<void>
 }) {
   const panelRef = useModal<HTMLDivElement>(true, onClose)
   const [note, setNote] = useState('')
@@ -523,6 +545,8 @@ function CaseDetailSheet({
               </DetailRow>
             ) : null}
           </dl>
+
+          <CaseProcedureTracker item={item} canEdit={canEdit} onSetStage={onSetStage} />
 
           <div className="mt-4">
               <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-muted">
@@ -682,6 +706,10 @@ function CaseFormSheet({
   const panelRef = useModal<HTMLDivElement>(true, onClose)
   const currentBE = new Date().getFullYear() + 543
   const [category, setCategory] = useState(initial?.category ?? 'พ.')
+  const [procedureType, setProcedureType] = useState<CaseProcedure>(
+    initial?.procedure_type === 'criminal' ? 'criminal' : 'civil',
+  )
+  const [stage, setStage] = useState(initial?.stage ?? '')
   const [caseNumber, setCaseNumber] = useState(initial?.case_number ?? '')
   const [caseYear, setCaseYear] = useState(initial?.case_year ?? currentBE)
   const [court, setCourt] = useState(initial?.court ?? '')
@@ -707,6 +735,8 @@ function CaseFormSheet({
     setSaving(true)
     await onSave({
       category,
+      procedure_type: procedureType,
+      stage: stage || '',
       case_number: caseNumber.trim(),
       case_year: caseYear,
       court: court.trim(),
@@ -743,10 +773,77 @@ function CaseFormSheet({
           <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 pb-3 pt-1">
             <div>
               <FieldLabel htmlFor="case-category">ประเภทคดี (เลือกจากรายการ หรือพิมพ์เอง) *</FieldLabel>
-              <CaseCategoryPicker id="case-category" value={category} onChange={setCategory} />
+              <CaseCategoryPicker
+                id="case-category"
+                value={category}
+                onChange={(abbr, option) => {
+                  setCategory(abbr)
+                  if (!option) return
+                  // เลือกประเภทกลุ่มความอาญา/ความแพ่ง → ตั้งแนวทางการดำเนินคดีให้อัตโนมัติ
+                  const nextTrack: CaseProcedure | null = option.group.startsWith('ก.')
+                    ? 'criminal'
+                    : option.group.startsWith('ข.')
+                      ? 'civil'
+                      : null
+                  if (nextTrack && nextTrack !== procedureType) {
+                    setProcedureType(nextTrack)
+                    setStage('')
+                  }
+                }}
+              />
               <div className="mt-1 text-[11px] leading-relaxed text-muted">
                 อักษรย่อตามประกาศสำนักศาลยุติธรรม พ.ศ. ๒๕๖๑ (ถึงฉบับที่ ๕ พ.ศ. ๒๕๖๗) · คดีที่ยื่นผ่านระบบ e-Filing
                 ให้เติม E ท้ายอักษรย่อ และคดีผู้บริโภคออนไลน์เติม EC
+              </div>
+            </div>
+
+            <div>
+              <FieldLabel>แนวทางการดำเนินคดี *</FieldLabel>
+              <div className="grid grid-cols-2 gap-2" role="group" aria-label="แนวทางการดำเนินคดี">
+                {(['civil', 'criminal'] as CaseProcedure[]).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={procedureType === t}
+                    onClick={() => {
+                      if (procedureType === t) return
+                      setProcedureType(t)
+                      setStage('')
+                    }}
+                    className={`ios-btn text-[15px] ${
+                      procedureType === t
+                        ? 'bg-iosBlue text-white'
+                        : 'border border-line bg-[#F8F6F1] text-ink'
+                    }`}
+                  >
+                    <Icon name={t === 'civil' ? 'scale' : 'shield'} size={17} />
+                    {PROCEDURE_LABEL[t]}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-2.5">
+                <FieldLabel htmlFor="case-stage">ขั้นตอนปัจจุบัน</FieldLabel>
+                <select
+                  id="case-stage"
+                  className="ios-input"
+                  value={stage}
+                  onChange={(e) => setStage(e.target.value)}
+                >
+                  <option value="">— ยังไม่ระบุขั้นตอน —</option>
+                  {getStages(procedureType).map((s, i) => (
+                    <option key={s.key} value={s.key}>
+                      {i + 1}. {s.label}
+                    </option>
+                  ))}
+                </select>
+                {(() => {
+                  const def = getStageDef(procedureType, stage)
+                  return def ? (
+                    <div className="mt-1.5 rounded-[12px] bg-iosBg p-2.5 text-[12px] leading-relaxed text-muted">
+                      {def.detail}
+                    </div>
+                  ) : null
+                })()}
               </div>
             </div>
 

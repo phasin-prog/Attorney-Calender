@@ -3,6 +3,7 @@ import {
   CASE_CATEGORY_GROUPS,
   CASE_CATEGORY_OPTIONS,
   findCategoryByAbbr,
+  type CaseCategoryOption,
 } from '../data/caseCategories'
 import Icon from './Icon'
 
@@ -17,7 +18,7 @@ export default function CaseCategoryPicker({
 }: {
   id?: string
   value: string
-  onChange: (abbr: string) => void
+  onChange: (abbr: string, option?: CaseCategoryOption) => void
 }) {
   const selected = useMemo(() => findCategoryByAbbr(value), [value])
   const [text, setText] = useState(() => selected?.label ?? value)
@@ -71,9 +72,9 @@ export default function CaseCategoryPicker({
     el?.scrollIntoView({ block: 'nearest' })
   }, [active, open])
 
-  const select = (abbr: string, label: string) => {
-    onChange(abbr)
-    setText(label)
+  const select = (opt: CaseCategoryOption) => {
+    onChange(opt.abbr, opt)
+    setText(opt.label)
     setOpen(false)
   }
 
@@ -83,7 +84,8 @@ export default function CaseCategoryPicker({
     const byLabel = CASE_CATEGORY_OPTIONS.find((o) => o.label === t.trim())
     const byAbbr = CASE_CATEGORY_OPTIONS.find((o) => o.abbr === t.trim())
     const match = byLabel ?? byAbbr
-    onChange(match ? match.abbr : t.trim())
+    if (match) onChange(match.abbr, match)
+    else onChange(t.trim())
   }
 
   return (
@@ -112,7 +114,7 @@ export default function CaseCategoryPicker({
               setActive((i) => Math.max(i - 1, 0))
             } else if (e.key === 'Enter' && open && filtered[active]) {
               e.preventDefault()
-              select(filtered[active].abbr, filtered[active].label)
+              select(filtered[active])
             } else if (e.key === 'Escape' && open) {
               e.preventDefault()
               e.stopPropagation()
@@ -165,7 +167,7 @@ export default function CaseCategoryPicker({
                           role="option"
                           aria-selected={isSelected}
                           onMouseEnter={() => setActive(idx)}
-                          onClick={() => select(o.abbr, o.label)}
+                          onClick={() => select(o)}
                           className={`flex w-full items-start gap-2.5 px-3.5 py-2 text-left text-[14px] leading-snug ${
                             isActive ? 'bg-iosBg' : 'bg-white'
                           }`}

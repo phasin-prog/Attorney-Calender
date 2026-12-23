@@ -1,10 +1,13 @@
 -- ============================================================================
--- ระบบล็อกอิน + สิทธิ์การใช้งาน (Guest อ่านอย่างเดียว / staff แก้ไข / admin ดูแลทั้งเว็บ)
--- รองรับทั้ง Supabase Auth และ Clerk (ผ่าน Supabase Third-party Auth JWT)
+-- ระบบล็อกอิน Supabase Auth + สิทธิ์การใช้งาน
+-- Guest (ไม่ล็อกอิน) อ่านอย่างเดียว / staff แก้ไข / admin ดูแลทั้งเว็บ
 -- รันหลัง schema.sql และ cases_schema.sql — รันซ้ำได้
 -- ============================================================================
 
--- 1) โปรไฟล์ผู้ใช้ (user_id เป็นข้อความ: รองรับทั้ง uuid ของ Supabase และ user_xxx ของ Clerk)
+-- ลบตาราง debug ที่เคยใช้หาปัญหา (ถ้ามี)
+drop table if exists public.auth_debug cascade;
+
+-- 1) โปรไฟล์ผู้ใช้ผูกกับ auth.users (Supabase Auth)
 create table if not exists public.user_profiles (
   user_id text primary key,
   full_name text not null default '',
@@ -45,8 +48,7 @@ as $$
     where user_id = (auth.jwt() ->> 'sub')
       and is_active = true
       and role in ('admin', 'staff')
-  )
-  or lower(coalesce(auth.jwt() ->> 'email', '')) = lower('phasinxpasumart@gmail.com');
+  );
 $$;
 
 create or replace function public.is_admin()
@@ -61,8 +63,7 @@ as $$
     where user_id = (auth.jwt() ->> 'sub')
       and is_active = true
       and role = 'admin'
-  )
-  or lower(coalesce(auth.jwt() ->> 'email', '')) = lower('phasinxpasumart@gmail.com');
+  );
 $$;
 
 grant execute on function public.is_office_member() to anon, authenticated;
@@ -76,20 +77,17 @@ drop policy if exists "Profiles admin write" on public.user_profiles;
 create policy "Profiles admin write" on public.user_profiles
   for all to authenticated using (public.is_admin()) with check (public.is_admin());
 
--- ผู้ใช้ Clerk ที่ล็อกอินแล้วสร้างโปรไฟล์ของตัวเองได้ (เฉพาะ role staff/viewer เท่านั้น)
--- ใช้ได้ทั้ง role authenticated และ anon ที่มี Clerk JWT (กรณี Clerk JWT template ยังไม่ใส่ claim role)
 drop policy if exists "Profiles self insert" on public.user_profiles;
 create policy "Profiles self insert" on public.user_profiles
-  for insert to anon, authenticated
+  for insert to authenticated
   with check (
     user_id = (auth.jwt() ->> 'sub')
     and role in ('staff', 'viewer')
     and is_active = true
   );
 
-grant select on table public.user_profiles to authenticated;
-grant insert on table public.user_profiles to anon, authenticated;
-grant update, delete on table public.user_profiles to authenticated;
+revoke all on table public.user_profiles from anon;
+grant select, insert, update, delete on table public.user_profiles to authenticated;
 
 -- สร้างโปรไฟล์อัตโนมัติเมื่อมีผู้ใช้ใหม่ใน Supabase Auth (คนแรกเป็น admin)
 create or replace function public.handle_new_user()
@@ -136,7 +134,12 @@ update public.user_profiles
 set role = 'admin', is_active = true, updated_at = now()
 where lower(email) = lower('phasinxpasumart@gmail.com');
 
--- 2) ตาราง appointments: guest อ่านได้อย่างเดียว, สมาชิก active (admin/staff) เขียนได้
+-- ลบแถวโปรไฟล์ทดสอบ/ของ Clerk เดิมที่ไม่ใช่ UUID ของ Supabase Auth (ไม่มีผลกับสิทธิ์)
+delete from public.user_profiles
+where user_id not in (select id::text from auth.users)
+  and user_id not like '00000000-%';
+
+-- 2) ตาราง appointments: guest อ่านได้อย่างเดียว, authenticated (admin/staff active) เขียนได้
 alter table public.appointments enable row level security;
 
 drop policy if exists "office all" on public.appointments;
@@ -150,23 +153,22 @@ create policy "appointments read" on public.appointments
   for select to anon, authenticated
   using (deleted_at is null or public.is_office_member());
 
--- หมายเหตุ: เปิด policy ให้ role anon ด้วยแต่ต้องผ่าน is_office_member() (ตรวจ JWT ของ Clerk/Supabase)
--- เพื่อรองรับ Clerk token ที่ยังไม่มี claim role="authenticated" — anon key เปล่า ๆ ไม่มี sub/email จึงไม่ผ่าน
 create policy "appointments insert" on public.appointments
-  for insert to anon, authenticated
+  for insert to authenticated
   with check (public.is_office_member());
 
 create policy "appointments update" on public.appointments
-  for update to anon, authenticated
+  for update to authenticated
   using (public.is_office_member())
   with check (public.is_office_member());
 
 create policy "appointments delete" on public.appointments
-  for delete to anon, authenticated
+  for delete to authenticated
   using (public.is_office_member());
 
+revoke insert, update, delete on table public.appointments from anon;
 grant select on table public.appointments to anon, authenticated;
-grant insert, update, delete on table public.appointments to anon, authenticated;
+grant insert, update, delete on table public.appointments to authenticated;
 
 -- 3) ตาราง legal_cases (ถ้าสร้างไว้แล้วจาก cases_schema.sql)
 do $$
@@ -184,18 +186,19 @@ begin
       for select to anon, authenticated
       using (deleted_at is null or public.is_office_member())$p$;
     execute $p$create policy "legal_cases insert" on public.legal_cases
-      for insert to anon, authenticated
+      for insert to authenticated
       with check (public.is_office_member())$p$;
     execute $p$create policy "legal_cases update" on public.legal_cases
-      for update to anon, authenticated
+      for update to authenticated
       using (public.is_office_member())
       with check (public.is_office_member())$p$;
     execute $p$create policy "legal_cases delete" on public.legal_cases
-      for delete to anon, authenticated
+      for delete to authenticated
       using (public.is_office_member())$p$;
 
+    execute 'revoke insert, update, delete on table public.legal_cases from anon';
     execute 'grant select on table public.legal_cases to anon, authenticated';
-    execute 'grant insert, update, delete on table public.legal_cases to anon, authenticated';
+    execute 'grant insert, update, delete on table public.legal_cases to authenticated';
   end if;
 end
 $$;
@@ -212,4 +215,3 @@ $$;
 -- ตั้งค่าสิทธิ์เพิ่มเติม:
 --   update public.user_profiles set role = 'viewer' where lower(email) = lower('someone@example.com');
 --   update public.user_profiles set is_active = false where lower(email) = lower('someone@example.com');
---   Clerk: ดูวิธีตั้งค่าใน supabase/CLERK_SETUP.md

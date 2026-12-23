@@ -12,13 +12,6 @@ export interface UserProfile {
   email?: string
 }
 
-export interface ClerkIdentity {
-  id: string
-  fullName: string
-  email: string
-  role: AppRole
-}
-
 export const ROLE_LABEL: Record<AppRole, string> = {
   admin: 'ผู้ดูแลระบบ',
   staff: 'เจ้าหน้าที่ / ทนาย',
@@ -30,13 +23,7 @@ interface AuthState {
   session: Session | null
   profile: UserProfile | null
   profileLoading: boolean
-  clerkUser: ClerkIdentity | null
-  clerkSignOut: (() => Promise<void>) | null
-  clerkTokenIssue: string | null
   init: () => void
-  setClerkUser: (u: ClerkIdentity | null) => void
-  setClerkSignOut: (fn: (() => Promise<void>) | null) => void
-  setClerkTokenIssue: (msg: string | null) => void
   signIn: (email: string, password: string) => Promise<string | null>
   signOut: () => Promise<void>
 }
@@ -59,7 +46,6 @@ async function fetchProfile(session: Session | null): Promise<UserProfile | null
   } catch {
     /* ตาราง profile ยังไม่ถูกสร้าง → ใช้ค่าสำรองด้านล่าง */
   }
-  // fallback: ผู้ที่ล็อกอินสำเร็จแต่ยังไม่มีโปรไฟล์ (ก่อนรัน auth_roles.sql)
   return {
     user_id: user.id,
     full_name: (user.user_metadata?.full_name as string) || user.email?.split('@')[0] || 'ผู้ใช้งาน',
@@ -74,9 +60,6 @@ export const useAuth = create<AuthState>((set, get) => ({
   session: null,
   profile: null,
   profileLoading: false,
-  clerkUser: null,
-  clerkSignOut: null,
-  clerkTokenIssue: null,
   init: () => {
     if (started) return
     started = true
@@ -96,9 +79,6 @@ export const useAuth = create<AuthState>((set, get) => ({
       void applySession(session)
     })
   },
-  setClerkUser: (u) => set({ clerkUser: u, ready: true }),
-  setClerkSignOut: (fn) => set({ clerkSignOut: fn }),
-  setClerkTokenIssue: (msg) => set({ clerkTokenIssue: msg }),
   signIn: async (email, password) => {
     if (!supabase) return 'โหมดออฟไลน์ไม่รองรับการเข้าสู่ระบบ'
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
@@ -110,26 +90,15 @@ export const useAuth = create<AuthState>((set, get) => ({
     return null
   },
   signOut: async () => {
-    const clerkOut = get().clerkSignOut
     if (supabase) await supabase.auth.signOut()
-    set({ session: null, profile: null, clerkUser: null })
-    if (clerkOut) await clerkOut()
-    set({ clerkTokenIssue: null })
+    set({ session: null, profile: null })
   },
 }))
 
-export function permissions(
-  state: Pick<AuthState, 'session' | 'profile' | 'clerkUser'>,
-) {
-  const hasClerk = Boolean(state.clerkUser)
-  const hasSupabase = Boolean(state.session)
-  const signedIn = hasClerk || hasSupabase
-  const active = hasClerk ? true : state.profile?.is_active !== false
-  const role: AppRole = signedIn
-    ? active
-      ? (hasClerk ? state.clerkUser!.role : (state.profile?.role ?? 'staff'))
-      : 'viewer'
-    : 'viewer'
+export function permissions(state: Pick<AuthState, 'session' | 'profile'>) {
+  const signedIn = Boolean(state.session)
+  const active = state.profile?.is_active !== false
+  const role: AppRole = signedIn ? (active ? (state.profile?.role ?? 'staff') : 'viewer') : 'viewer'
   const canEdit = signedIn && active && (role === 'admin' || role === 'staff')
   const isAdmin = signedIn && active && role === 'admin'
   return { signedIn, role, canEdit, isAdmin }

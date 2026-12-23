@@ -57,12 +57,10 @@ export default function App() {
 function AppMain() {
   const session = useAuth((s) => s.session)
   const profile = useAuth((s) => s.profile)
-  const clerkUser = useAuth((s) => s.clerkUser)
-  const clerkTokenIssue = useAuth((s) => s.clerkTokenIssue)
   const authReady = useAuth((s) => s.ready)
   const signOut = useAuth((s) => s.signOut)
-  const { signedIn, role, canEdit } = permissions({ session, profile, clerkUser })
-  const displayName = clerkUser?.fullName ?? profile?.full_name ?? session?.user.email ?? ''
+  const { signedIn, role, canEdit } = permissions({ session, profile })
+  const displayName = profile?.full_name ?? session?.user.email ?? ''
   const [loginOpen, setLoginOpen] = useState(false)
   const {
     items,
@@ -159,7 +157,7 @@ function AppMain() {
     if (signedIn) setLoginOpen(false)
     void fetchAll()
     void fetchCases()
-  }, [authReady, signedIn, session?.user.id, clerkUser?.id, fetchAll, fetchCases])
+  }, [authReady, signedIn, session?.user.id, fetchAll, fetchCases])
 
   // ผู้เยี่ยมชมเห็นเฉพาะตารางนัดหมาย (ไม่เห็นแดชบอร์ด/คดี)
   useEffect(() => {
@@ -432,15 +430,6 @@ function AppMain() {
       </header>
 
       <main className="flex flex-col gap-3 px-3.5">
-        {clerkTokenIssue && (
-          <div role="alert" className="rounded-[14px] border border-[#EBD7B4] bg-[#FBF4E8] p-3 text-[12px] leading-relaxed text-iosOrange">
-            <div className="flex items-start gap-2 font-bold">
-              <Icon name="alertTriangle" size={15} className="mt-0.5 shrink-0" />
-              สิทธิ์การเขียนข้อมูลยังไม่พร้อม
-            </div>
-            <div className="mt-1">{clerkTokenIssue}</div>
-          </div>
-        )}
         {syncError && (
           <div role="alert" className="rounded-[14px] border border-[#F1C8C2] bg-[#FDF1EF] p-3 text-[12px]">
             <div className="flex items-start gap-2 font-bold text-iosRed">

@@ -1,17 +1,12 @@
-import { lazy, Suspense, useState } from 'react'
+import { useState } from 'react'
 import { useAuth } from '../store/useAuth'
-import { hasClerkConfig } from '../lib/clerkConfig'
 import { useModal } from '../hooks/useModal'
 import Icon from './Icon'
 
-const hasClerk = hasClerkConfig
-const ClerkSignInPanel = lazy(() => import('./ClerkSignInPanel'))
-
-/** หน้าต่างเข้าสู่ระบบ (โหมดผู้เยี่ยมชมยังดูนัดอย่างเดียวได้โดยไม่ต้องล็อกอิน) */
+/** หน้าต่างเข้าสู่ระบบด้วย Supabase Auth (อีเมล/รหัสผ่าน) — ผู้เยี่ยมชมยังดูนัดอย่างเดียวได้ */
 export default function LoginScreen({ onClose }: { onClose: () => void }) {
   const signIn = useAuth((s) => s.signIn)
   const panelRef = useModal<HTMLDivElement>(true, onClose)
-  const [mode, setMode] = useState<'clerk' | 'supabase'>(hasClerk ? 'clerk' : 'supabase')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,74 +48,43 @@ export default function LoginScreen({ onClose }: { onClose: () => void }) {
               เข้าสู่ระบบเพื่อแก้ไขข้อมูล
             </div>
             <div className="mt-1 text-[13px] leading-relaxed text-muted">
-              ผู้เยี่ยมชมดูนัดหมายได้อย่างเดียว · เมื่อเข้าสู่ระบบจะแก้ไขได้ตามสิทธิ์ของบัญชี
+              ใช้อีเมลและรหัสผ่านที่ผู้ดูแลระบบออกให้ · ผู้เยี่ยมชมดูนัดหมายได้อย่างเดียว
             </div>
           </div>
 
-          {hasClerk && (
-            <div className="mt-4 grid grid-cols-2 gap-1 rounded-[14px] border border-line bg-[#F8F6F1] p-1">
-              <button
-                type="button"
-                onClick={() => setMode('clerk')}
-                className={`min-h-[40px] rounded-[11px] text-[13px] font-semibold transition-colors ${
-                  mode === 'clerk' ? 'bg-ink text-white' : 'text-muted'
-                }`}
-              >
-                Clerk Login
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('supabase')}
-                className={`min-h-[40px] rounded-[11px] text-[13px] font-semibold transition-colors ${
-                  mode === 'supabase' ? 'bg-ink text-white' : 'text-muted'
-                }`}
-              >
-                อีเมล / รหัสผ่าน
-              </button>
-            </div>
-          )}
-
-          {mode === 'clerk' && hasClerk ? (
-            <div className="mt-4">
-              <Suspense fallback={<div className="ios-card h-40 animate-pulse" />}>
-                <ClerkSignInPanel />
-              </Suspense>
-            </div>
-          ) : (
-            <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
-              <input
-                className="ios-input"
-                type="email"
-                inputMode="email"
-                autoComplete="username"
-                placeholder="อีเมล"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoFocus
-              />
-              <input
-                className="ios-input"
-                type="password"
-                autoComplete="current-password"
-                placeholder="รหัสผ่าน"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              {err && (
-                <div role="alert" className="flex items-center gap-1.5 text-[13px] font-semibold text-iosRed">
-                  <Icon name="alertCircle" size={15} />
-                  {err}
-                </div>
-              )}
-              <button
-                type="submit"
-                disabled={busy || !email.trim() || !password}
-                className="ios-btn bg-ink font-bold text-white"
-              >
-                {busy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}
-              </button>
-            </form>
-          )}
+          <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
+            <input
+              className="ios-input"
+              type="email"
+              inputMode="email"
+              autoComplete="username"
+              placeholder="อีเมล"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoFocus
+            />
+            <input
+              className="ios-input"
+              type="password"
+              autoComplete="current-password"
+              placeholder="รหัสผ่าน"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+            {err && (
+              <div role="alert" className="flex items-center gap-1.5 text-[13px] font-semibold text-iosRed">
+                <Icon name="alertCircle" size={15} />
+                {err}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={busy || !email.trim() || !password}
+              className="ios-btn bg-ink font-bold text-white"
+            >
+              {busy ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}
+            </button>
+          </form>
 
           <button
             type="button"

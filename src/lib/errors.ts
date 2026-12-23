@@ -23,13 +23,13 @@ export function describeError(e: unknown, fallback = 'ซิงก์ไม่�
 export function syncHint(error: string): string {
   const s = error.toLowerCase()
   if (/invalid jwt|jwt|401|pgrst301|pgrst303|no authority|signing key|jwks|issuer/i.test(s)) {
-    return 'Clerk ถูก Supabase ปฏิเสธ: ตรวจสอบ (1) Clerk JWT Template ชื่อ "supabase" มี claims role + email (2) Supabase → Authentication → Third-party auth providers → Clerk ใส่ domain แล้ว หรือลองล็อกอินด้วยแท็บ "อีเมล / รหัสผ่าน" ของ Supabase Auth'
+    return 'เซสชันล็อกอินหมดอายุหรือไม่ถูกต้อง: ออกจากระบบแล้วเข้าสู่ระบบใหม่ด้วย Supabase Auth (อีเมล/รหัสผ่าน)'
   }
   if (/permission denied for table|permission denied for relation/i.test(s)) {
-    return 'คำขอถูกส่งในฐานะ role anon: ให้รัน supabase/auth_roles.sql เวอร์ชันล่าสุดซ้ำ (grant สิทธิ์ + policy ให้ role anon ที่ต้องผ่าน is_office_member) และควรตั้ง Clerk JWT Template ชื่อ "supabase" claims {"role":"authenticated","email":"{{user.primary_email_address}}"} แล้วออกจากระบบ/เข้าสู่ระบบใหม่'
+    return 'บัญชีนี้ไม่มีสิทธิ์เขียนตาราง: ตรวจว่าได้ล็อกอินด้วย Supabase Auth และรัน supabase/auth_roles.sql เวอร์ชันล่าสุดแล้ว'
   }
   if (/row-level security|42501|permission denied|policy/i.test(s)) {
-    return 'ถูก RLS บล็อก: ตรวจว่า Clerk JWT มี claim role="authenticated" + email (JWT Template ชื่อ supabase) หรือรัน supabase/auth_roles.sql เวอร์ชันล่าสุดซ้ำ และตรวจ user_profiles ของบัญชีนี้เป็น admin/staff และ is_active = true'
+    return 'ถูก RLS บล็อก: รัน supabase/auth_roles.sql เวอร์ชันล่าสุด และตรวจว่า user_profiles ของบัญชีนี้เป็น admin/staff และ is_active = true แล้วออกจากระบบ/เข้าสู่ระบบใหม่'
   }
   if (/pgrst125|invalid path/i.test(s)) {
     return 'URL ของ Supabase ไม่ถูกต้อง: VITE_SUPABASE_URL ต้องเป็น https://<project-ref>.supabase.co เท่านั้น ห้ามมี /rest/v1 หรือ path อื่นต่อท้าย (โค้ดเวอร์ชันนี้อาจตัด path ให้อัตโนมัติแล้ว — ตรวจค่า env ใน Vercel แล้ว Redeploy)'
